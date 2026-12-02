@@ -17,12 +17,16 @@ python3 bootstrap.py --project ~/Projects/my-project --platforms codex --preset 
 
 ## Presets
 
+- `review-only`: auditor-advisor, security
+- `software-lean`: implementer, integration-tester, security, auditor-advisor
 - `core`: backend, frontend, integration-tester, auditor-advisor
 - `web`: backend, frontend, frontend-tester, integration-tester, ux-designer
 - `service`: backend, database, integration-tester, security, devops
-- `full`: all 11 software roles
+- `full`: all 12 software roles
+- `kicad-lean`: circuit-designer, pcb-layout, electrical-verifier, hardware-auditor
 - `kicad-core`: circuit-designer, pcb-layout, component-engineer, electrical-verifier, hardware-auditor
 - `kicad-full`: all 10 KiCad roles (adds pcb-manufacturing, firmware, hardware-bringup, power-electronics, signal-integrity)
+- `freecad-lean`: cad-engineer, cad-verifier, mechanical-auditor
 - `freecad-core`: cad-engineer, mechanical-engineer, printability-engineer, cad-verifier, mechanical-auditor
 - `freecad-full`: all 8 FreeCAD roles (adds assembly-engineer, electronics-enclosure, slicer-specialist)
 
@@ -76,13 +80,33 @@ Tested 2026-11-13 with KiCad 10.0.8 (the `complex_hierarchy` demo) and the FreeC
 - Agent definitions include recommended models, but **model availability and exact configuration support must be verified in your installed clients**.
 - Read-only specialist tool restrictions are best-effort and do not secure credentials or environments accessible through other tools.
 
+## Role selection & Antigravity skills
+
+Keep project teams focused (typically **3–6 roles per domain**). Add a separate role only when it buys at least one of:
+
+1. **A distinct tool/permission boundary** (read-only `reviewer` vs. sandboxed `inspector` vs. write-enabled `implementer`).
+2. **A distinct model or escalation tier** (e.g., frontier audit vs. fast implementation).
+3. **Disjoint file ownership** you run in parallel (e.g., `circuit-designer` vs. `pcb-layout` vs. `firmware`, or `backend` vs. `frontend`).
+
+Work directly on narrow 1–3 file tasks rather than paying multi-agent bootstrap overhead; delegate when work splits cleanly into parallel tracks, needs context isolation (noisy tests, builds, verification scripts, or research), or warrants independent review, and pass explicit paths/line ranges so subagents return concise distilled summaries instead of raw dumps.
+
+When two specializations share identical runtime tools and models (such as `database` vs. `backend`, or `electronics-enclosure` vs. `cad-engineer`), use `--with-skills` (Antigravity `.agents/skills/<name>/SKILL.md`) so the domain checklist loads on demand without spawning another subagent:
+
+| Domain | Skills installed with `--with-skills` (`--platforms antigravity`) |
+|---|---|
+| Software | `database-migrations`, `devops-ci`, `performance-profiling`, `ux-accessibility` |
+| KiCad | `kicad-bom-sourcing`, `kicad-bringup-plan`, `kicad-dfm-oshpark`, `kicad-power-si-checks` |
+| FreeCAD | `freecad-enclosure-design`, `freecad-fdm-printability` |
+
+Use `--audit-team --project PATH` (read-only) to inspect installed roles across platforms, list `.agents/skills/`, and flag Antigravity roles that share an identical `(domain, model, mainAgent, policy, tools)` runtime profile.
+
 ## Role kinds
 
 Each role in `catalog/roles.json` has a `kind` that sets its tool access on every platform:
 
 | Kind | Edits files | Runs commands | Roles |
 |---|---|---|---|
-| `implementer`, `tester` | Yes | Yes | backend, frontend, database, devops, documentation, integration-tester; circuit-designer, pcb-layout, component-engineer, firmware, hardware-bringup; cad-engineer, mechanical-engineer, assembly-engineer, electronics-enclosure, slicer-specialist |
+| `implementer`, `tester` | Yes | Yes | implementer, backend, frontend, database, devops, documentation, integration-tester; circuit-designer, pcb-layout, component-engineer, firmware, hardware-bringup; cad-engineer, mechanical-engineer, assembly-engineer, electronics-enclosure, slicer-specialist |
 | `inspector` | No | Yes (tests, browsers, profilers, ERC/DRC, FreeCADCmd, simulations) | frontend-tester, performance; electrical-verifier, pcb-manufacturing, power-electronics, signal-integrity; printability-engineer, cad-verifier |
 | `reviewer` | No | No | security, ux-designer, auditor-advisor; hardware-auditor, mechanical-auditor |
 
@@ -95,14 +119,14 @@ Codex has no per-agent tool list, and `sandbox_mode` in an agent file does not o
 | Codex | `.codex/agents/<role>.toml` (standalone; Codex discovers it without a `config.toml` entry, in a trusted project) |
 | Claude Code | `.claude/agents/<role>.md` |
 | Copilot CLI | `.github/agents/<role>.agent.md` |
-| Antigravity | `.agents/agents/<role>.md` |
+| Antigravity | `.agents/agents/<role>.md` (and `.agents/skills/<skill>/SKILL.md` with `--with-skills`) |
 
 ## Models and constraints
 
 - Codex defaults use GPT-6.2 Sol for most engineering (including component engineering, where footprint and pin errors force a board respin), GPT-6.1 Terra for UI, documentation and slicer work, and GPT-6.2 Astra for security, auditors, power electronics and signal integrity. Reasoning effort ranges from Medium to Extra High.
 - Claude defaults: Sonnet for implementation, Opus for the circuit designer (native schematic edits and design calculations), component engineering and electrical verification (where a pin, footprint or rating error forces a board respin), security, the software and mechanical auditors, power electronics and signal integrity, and Fable for the hardware auditor, the last review before a board is fabricated, where a missed error costs a respin. These use documented family aliases, **not** pinned versions; modify per project if desired.
 - Most Copilot roles inherit the CLI-selected model. Backend, frontend, integration testing, frontend testing and UX review prefer `mai-code-2`, and documentation prefers `mai-code-2-flash`, the same light tier that runs on GPT-6.1 Terra in Codex. These roles set `model-policy: preferred`, so an escalation can override the model. Security, auditors, power electronics and signal integrity pin `gpt-6.2-astra` with `model-policy: required`, so Copilot ignores a model override for them. Under either policy, if the account lacks the model, Copilot warns and runs the agent on the session model. Tools use the documented aliases `read`, `search`, `edit` and `execute`. Copilot silently ignores names it does not recognize. [Copilot CLI agent settings](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agent-frontmatter-fields)
-- Antigravity defaults: `model: inherit` for every role. Custom `.agents/agents/<role>.md` files accept only the tiers `inherit`, `flash_lite`, `flash` and `pro` (not exact model IDs or effort levels). In `agy 1.5.21` (tested 2026-12-01 against `gemini-4-neon-high`), `flash_lite` resolved to `gemini-3.5-flash-lite`, `flash` to `gemini-4-hydrogen-tiered-high`, and `pro` to `gemini-4-hydrogen-tiered-xhigh`, and `invoke_subagent`'s `Model` argument did not override `model: inherit`; under `Orchestrator`, `inherit` runs on the Orchestrator's **Executor** model. Tools use documented CLI names verified live on `agy 1.5.21`: `read_file` on every role, `search_web` on the 11 research-oriented roles (`security`, `auditor-advisor`, `component-engineer`, `circuit-designer`, `electrical-verifier`, `pcb-manufacturing`, `power-electronics`, `signal-integrity`, `hardware-auditor`, `mechanical-engineer`, `mechanical-auditor`), `write_file` and `edit_file` for edit roles, and `run_command` with `commandExecutionPolicy: sandbox` for run roles (`commandExecutionPolicy: off` without `run_command` for read-only reviewers); `send_message` and `manage_task` are injected implicitly by CLI. Legacy `grep_search` (silently dropped on CLI) and `find_by_name` are excluded because unknown tool names can hang subagents—pass explicit file paths or diffs when delegating to a CLI reviewer. Read-only `reviewer` roles set `mainAgent: true` for direct `agy --agent <role> --model <id>` frontier audits without cluttering `/agents` with all 29 roles; implementers, testers and inspectors set `mainAgent: false` (which still work as `type_name` in `run_workflow`). See [Antigravity CLI (consumer plans): primary agent, escalation, and autonomy](#antigravity-cli-consumer-plans-primary-agent-escalation-and-autonomy) below.
+- Antigravity defaults: `model: inherit` for every role. Custom `.agents/agents/<role>.md` files accept only the tiers `inherit`, `flash_lite`, `flash` and `pro` (not exact model IDs or effort levels). In `agy 1.5.21` (tested 2026-12-01 against `gemini-4-neon-high`), `flash_lite` resolved to `gemini-3.5-flash-lite`, `flash` to `gemini-4-hydrogen-tiered-high`, and `pro` to `gemini-4-hydrogen-tiered-xhigh`, and `invoke_subagent`'s `Model` argument did not override `model: inherit`; under `Orchestrator`, `inherit` runs on the Orchestrator's **Executor** model. Tools use documented CLI names verified live on `agy 1.5.21`: `read_file` on every role, `search_web` on the 11 research-oriented roles (`security`, `auditor-advisor`, `component-engineer`, `circuit-designer`, `electrical-verifier`, `pcb-manufacturing`, `power-electronics`, `signal-integrity`, `hardware-auditor`, `mechanical-engineer`, `mechanical-auditor`), `write_file` and `edit_file` for edit roles, and `run_command` with `commandExecutionPolicy: sandbox` for run roles (`commandExecutionPolicy: off` without `run_command` for read-only reviewers); `send_message` and `manage_task` are injected implicitly by CLI. Legacy `grep_search` (silently dropped on CLI) and `find_by_name` are excluded because unknown tool names can hang subagents—pass explicit file paths or diffs when delegating to a CLI reviewer. Read-only `reviewer` roles set `mainAgent: true` for direct `agy --agent <role> --model <id>` frontier audits without cluttering `/agents` with all 30 roles; implementers, testers and inspectors set `mainAgent: false` (which still work as `type_name` in `run_workflow`). See [Antigravity CLI (consumer plans): primary agent, escalation, and autonomy](#antigravity-cli-consumer-plans-primary-agent-escalation-and-autonomy) below.
 - For every platform, real tool permissions and model availability can vary by version, plan, or environment.
 
 ### Codex primary agent

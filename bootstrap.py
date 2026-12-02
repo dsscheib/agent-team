@@ -20,6 +20,7 @@ ESCALATION_PLATFORMS = ('codex', 'claude', 'copilot')
 # Each role belongs to one domain. A domain has shared operating principles and, except for
 # software, a kit: an AGENTS.md section plus helper files laid out under files/ at their install paths.
 DOMAIN_DIRS = {'software': None, 'kicad': ROOT / 'domains/kicad', 'freecad': ROOT / 'domains/freecad'}
+SKILLS_DIR = ROOT / 'skills'
 PRACTICES = {d: _read(ROOT / 'catalog/practices.md' if path is None else path / 'practices.md').strip()
              for d, path in DOMAIN_DIRS.items()}
 
@@ -28,13 +29,25 @@ def domain_roles(domain):
     return [r for r, info in ROLES.items() if info['domain'] == domain]
 
 
+def domain_skills(domain):
+    """Return sorted [(skill_name, SKILL.md path)] for a domain under skills/."""
+    base = SKILLS_DIR / domain
+    if not base.is_dir():
+        return []
+    return sorted((p.parent.name, p) for p in base.glob('*/SKILL.md') if p.is_file())
+
+
 PRESETS = {
+    'review-only': ['auditor-advisor', 'security'],
+    'software-lean': ['implementer', 'integration-tester', 'security', 'auditor-advisor'],
     'core': ['backend', 'frontend', 'integration-tester', 'auditor-advisor'],
     'service': ['backend', 'database', 'integration-tester', 'security', 'devops'],
     'web': ['backend', 'frontend', 'frontend-tester', 'integration-tester', 'ux-designer'],
     'full': domain_roles('software'),
+    'kicad-lean': ['circuit-designer', 'pcb-layout', 'electrical-verifier', 'hardware-auditor'],
     'kicad-core': ['circuit-designer', 'pcb-layout', 'component-engineer', 'electrical-verifier', 'hardware-auditor'],
     'kicad-full': domain_roles('kicad'),
+    'freecad-lean': ['cad-engineer', 'cad-verifier', 'mechanical-auditor'],
     'freecad-core': ['cad-engineer', 'mechanical-engineer', 'printability-engineer', 'cad-verifier', 'mechanical-auditor'],
     'freecad-full': domain_roles('freecad'),
 }
@@ -77,7 +90,8 @@ Describe the purpose, audience, and key workflows of this repository.
 - TODO: Add build, lint, unit and integration commands.
 
 ## Agent delegation
-- Delegate bounded code and test tasks to the matching specialist by default (specialists run cheaper models); work directly only on docs, trivial edits, or when none fits. The parent retains integration responsibility.
+- Work directly on narrow single-track tasks (1-3 files, docs, or trivial edits) instead of paying subagent bootstrap overhead. Delegate when work benefits from parallel tracks, context isolation (noisy tests, builds, verification tools, or wide research), disjoint file ownership, or an independent read-only review. The parent retains integration responsibility.
+- Bound every subagent prompt to explicit file paths, diffs, or line ranges, instruct workers not to scan unrelated history or logs, and request concise distilled summaries rather than raw tool dumps.
 - Avoid concurrent changes to overlapping files.
 - Pass explicit file paths or diffs when delegating to read-only reviewers (Antigravity CLI reviewers have `read_file` for repository inspection, without local search or shell tools).
 - Review the result of each delegated task before accepting it.
@@ -406,7 +420,15 @@ def missing_blocks(existing, blocks):
     return [block for marker, block in blocks if marker not in present]
 
 
-def planned_files(platforms, roles, context, tools=False):
+def selected_skills(roles):
+    """Skills matching the selected domains, ordered by domain then skill name."""
+    skills = []
+    for domain in used_domains(roles):
+        skills.extend(domain_skills(domain))
+    return skills
+
+
+def planned_files(platforms, roles, context, tools=False, skills=False):
     files = {}
     for platform in platforms:
         path_for, render = GENERATORS[platform]
@@ -426,7 +448,101 @@ def planned_files(platforms, roles, context, tools=False):
                 files[src.relative_to(base)] = _read(src)
         if kits(roles):
             files[Path('.gitignore')] = GITIGNORE_BLOCK
+    if skills and 'antigravity' in platforms:
+        for name, src in selected_skills(roles):
+            files[Path('.agents/skills') / name / 'SKILL.md'] = _read(src)
     return files
+
+
+def _unquote(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1]
+    return value
+
+
+def parse_antigravity_frontmatter(text):
+    """Extract key frontmatter fields from an Antigravity .agents/agents/*.md or SKILL.md file."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != '---':
+        return {}
+    data = {}
+    list_key = None
+    block_key = None
+    for line in lines[1:]:
+        stripped = line.strip()
+        if stripped == '---':
+            break
+        if block_key and (not stripped or line.startswith((' ', '\t'))):
+            if stripped:
+                data[block_key] = f'{data[block_key]} {stripped}'.strip() if data[block_key] else stripped
+            continue
+        block_key = None
+        if list_key and line.startswith((' ', '\t')) and stripped.startswith('- '):
+            data.setdefault(list_key, []).append(_unquote(stripped[2:]))
+            continue
+        list_key = None
+        if ':' not in line:
+            continue
+        key, _, raw = line.partition(':')
+        key, raw = key.strip(), raw.strip()
+        if key == 'tools':
+            if raw.startswith('[') and raw.endswith(']'):
+                data['tools'] = [_unquote(part) for part in raw[1:-1].split(',') if part.strip()]
+            elif not raw:
+                data['tools'] = []
+                list_key = 'tools'
+        elif raw in ('>', '>-', '|', '|-'):
+            data[key] = ''
+            block_key = key
+        else:
+            data[key] = _unquote(raw)
+    return data
+
+
+def audit_team(project):
+    """Read-only report of installed roles, Antigravity skills, and identical-capability overlaps."""
+    scanners = (
+        ('antigravity', project / '.agents/agents', '*.md', lambda f: f.stem),
+        ('claude', project / '.claude/agents', '*.md', lambda f: f.stem),
+        ('codex', project / '.codex/agents', '*.toml', lambda f: f.stem),
+        ('copilot', project / '.github/agents', '*.agent.md', lambda f: f.name.removesuffix('.agent.md')),
+    )
+    print(f'Team Audit: {project}')
+    agy_files = {}
+    for platform, folder, pattern, name_fn in scanners:
+        found = {name_fn(f): f for f in sorted(folder.glob(pattern)) if f.is_file()} if folder.is_dir() else {}
+        if platform == 'antigravity':
+            agy_files = found
+        custom = [r for r in found if r not in ROLES]
+        label = ', '.join(found) if found else 'none'
+        suffix = f' (custom: {", ".join(custom)})' if custom else ''
+        print(f'  {platform:11} ({len(found):2d}): {label}{suffix}')
+
+    skills_root = project / '.agents/skills'
+    skills = (sorted(p.parent.name for p in skills_root.glob('*/SKILL.md') if p.is_file())
+              if skills_root.is_dir() else [])
+    print(f'  agy-skills  ({len(skills):2d}): {", ".join(skills) if skills else "none"}')
+
+    groups = {}
+    for role, path in agy_files.items():
+        fm = parse_antigravity_frontmatter(_read(path))
+        domain = ROLES[role]['domain'] if role in ROLES else 'custom'
+        tools = tuple(sorted(fm.get('tools') or []))
+        key = (domain, fm.get('model', '?'), fm.get('mainAgent', '?'), fm.get('commandExecutionPolicy', '?'), tools)
+        groups.setdefault(key, []).append(role)
+
+    overlaps = [(key, names) for key, names in groups.items() if len(names) >= 2]
+    if overlaps:
+        print('Overlapping Antigravity profiles (identical runtime model/policy/tools in same domain):')
+        for (domain, model, main_agent, policy, tools), names in overlaps:
+            print(f'  OVERLAP [{domain}] ({len(names)} roles): {", ".join(names)}')
+            print(f'    profile: model={model}, mainAgent={main_agent}, policy={policy}, tools={", ".join(tools) or "none"}')
+        print('  Note: Keep separate roles only when you run them in parallel on disjoint files or preserve')
+        print('        distinct model tiers on other CLIs; otherwise fold domain checklists into --with-skills.')
+    elif agy_files:
+        print('Overlapping Antigravity profiles: none')
+    return 0
 
 
 def main(argv=None):
@@ -440,23 +556,33 @@ def main(argv=None):
                         'if AGENTS.md exists, append only the domain sections it lacks')
     p.add_argument('--with-tools', action='store_true',
                    help='Also install the helper scripts and docs of each KiCad/FreeCAD domain selected')
+    p.add_argument('--with-skills', action='store_true',
+                   help='Also install Antigravity domain skills (.agents/skills/) for selected domains')
+    p.add_argument('--audit-team', action='store_true',
+                   help='Inspect installed roles and Antigravity skills in --project and flag overlapping profiles')
     p.add_argument('--apply', action='store_true', help='Actually install (default: preview/dry-run)')
-    p.add_argument('--list', action='store_true', help='List roles and presets')
+    p.add_argument('--list', action='store_true', help='List roles, presets, and Antigravity skills')
     p.add_argument('--skip-existing', action='store_true', help='Do not error on existing identical/different agent files; leave them unchanged')
     args = p.parse_args(argv)
     if args.list:
         print('Presets:')
         for name, members in PRESETS.items():
-            print(f'  {name:13} {", ".join(members)}')
+            print(f'  {name:15} {", ".join(members)}')
         print('Roles:')
         for name, info in ROLES.items():
             print(f'  {name:22} {info["domain"]:9} {info["kind"]:12} {info["title"]}')
+        print('Antigravity skills (--with-skills):')
+        for domain in DOMAIN_DIRS:
+            if names := [s for s, _ in domain_skills(domain)]:
+                print(f'  {domain:9} {", ".join(names)}')
         return 0
     if args.project is None:
         p.error('--project is required unless --list is given')
     project = args.project.expanduser().resolve()
     if not project.is_dir():
         p.error(f'Project directory does not exist: {project}')
+    if args.audit_team:
+        return audit_team(project)
     try:
         roles = selections(args)
         for role in roles:
@@ -464,7 +590,7 @@ def main(argv=None):
     except ValueError as ex:
         p.error(str(ex))
     platforms = list(dict.fromkeys(args.platforms))
-    files = planned_files(platforms, roles, args.with_agents_md, args.with_tools)
+    files = planned_files(platforms, roles, args.with_agents_md, args.with_tools, args.with_skills)
     appendable = appendable_blocks(roles, args.with_agents_md, args.with_tools, platforms)
     changes = {}
     appends = {}
@@ -493,6 +619,8 @@ def main(argv=None):
         print('Use --skip-existing to leave conflicting agent files untouched.', file=sys.stderr)
         return 2
     print(f'Project: {project}\nPlatforms: {", ".join(platforms)}\nRoles: {", ".join(roles)}')
+    if args.with_skills and 'antigravity' not in platforms:
+        print('Note: --with-skills installs Antigravity skills (.agents/skills/) only; include antigravity in --platforms to install them.')
     if kits(roles) and not args.with_tools:
         print(f'Note: add --with-tools for the {"/".join(kits(roles))} helper scripts the agents refer to.')
     if not args.with_agents_md:

@@ -425,8 +425,9 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('re-delegate at the next step', intro)
         self.assertNotIn('`claude-opus-5.5` at the listed effort', b.escalation_doc_header('copilot'))
         self.assertIn('`claude-sonnet-5.5` at the listed effort', b.escalation_doc_header('copilot'))
-        self.assertIn('Delegate bounded code and test tasks to the matching specialist by default',
-                      b.STARTER_AGENTS_MD)
+        self.assertIn('Work directly on narrow single-track tasks', b.STARTER_AGENTS_MD)
+        self.assertIn('Bound every subagent prompt', b.STARTER_AGENTS_MD)
+        self.assertIn('context isolation', b.STARTER_AGENTS_MD)
 
     def test_agents_md_escalation_is_tool_neutral_and_tools_get_their_own_file(self):
         section = b.escalation_section('software')
@@ -850,6 +851,102 @@ class BootstrapTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(fab.main(['nonexistent.kicad_pcb']), 2)
         self.assertIn('ERROR:', err.getvalue())
+
+    def test_implementer_role_and_lean_presets(self):
+        self.assertIn('implementer', b.ROLES)
+        self.assertEqual(b.ROLES['implementer']['kind'], 'implementer')
+        self.assertEqual(b.ROLES['implementer']['domain'], 'software')
+        self.assertEqual(tomllib.loads(b.codex_agent('implementer'))['name'], 'implementer')
+        self.assertIn('Edit', b.claude_agent('implementer').split('---')[1])
+        self.assertIn('"edit"', b.copilot_agent('implementer').split('---')[1])
+        agy_fm = b.antigravity_agent('implementer').split('---')[1]
+        self.assertIn('mainAgent: false', agy_fm)
+        self.assertIn('  - write_file', agy_fm)
+        for preset in ('review-only', 'software-lean', 'kicad-lean', 'freecad-lean'):
+            self.assertIn(preset, b.PRESETS)
+            self.assertTrue(set(b.PRESETS[preset]) <= set(b.ROLES), preset)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(b.main(['--list']), 0)
+        text = out.getvalue()
+        self.assertIn('software-lean', text)
+        self.assertIn('Antigravity skills (--with-skills):', text)
+        self.assertIn('kicad-bom-sourcing', text)
+
+    def test_skill_files_have_valid_frontmatter(self):
+        expected = {
+            'software': {'database-migrations', 'devops-ci', 'performance-profiling', 'ux-accessibility'},
+            'kicad': {'kicad-bom-sourcing', 'kicad-bringup-plan', 'kicad-dfm-oshpark', 'kicad-power-si-checks'},
+            'freecad': {'freecad-enclosure-design', 'freecad-fdm-printability'},
+        }
+        for domain, names in expected.items():
+            found = b.domain_skills(domain)
+            self.assertEqual({n for n, _ in found}, names)
+            for name, path in found:
+                raw = path.read_text(encoding='utf-8')
+                self.assertTrue(raw.startswith('---\n'), path)
+                fm = b.parse_antigravity_frontmatter(raw)
+                self.assertEqual(fm.get('name'), name)
+                self.assertGreater(len(fm.get('description', '')), 30, path)
+
+    def test_with_skills_installs_only_antigravity_selected_domains(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            # Dry-run writes nothing; omitting antigravity emits helpful note.
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(b.main(['--project', td, '--platforms', 'codex', '--preset', 'software-lean',
+                                         '--with-skills']), 0)
+            self.assertIn('Antigravity skills (.agents/skills/) only', out.getvalue())
+            self.assertEqual(list(p.iterdir()), [])
+
+            args = ['--project', td, '--platforms', 'antigravity', '--preset', 'software-lean', 'kicad-lean',
+                    '--with-skills', '--apply']
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(b.main(args), 0)
+                self.assertEqual(b.main(args), 0)
+            installed = {s.parent.name for s in (p / '.agents/skills').glob('*/SKILL.md')}
+            self.assertEqual(installed, {
+                'database-migrations', 'devops-ci', 'performance-profiling', 'ux-accessibility',
+                'kicad-bom-sourcing', 'kicad-bringup-plan', 'kicad-dfm-oshpark', 'kicad-power-si-checks',
+            })
+            # Conflict protection applies to skills just like agent files.
+            conflict = p / '.agents/skills/devops-ci/SKILL.md'
+            conflict.write_text('custom skill', encoding='utf-8')
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(b.main(args), 2)
+            self.assertEqual(conflict.read_text(encoding='utf-8'), 'custom skill')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(b.main(args + ['--skip-existing']), 0)
+            self.assertEqual(conflict.read_text(encoding='utf-8'), 'custom skill')
+
+    def test_audit_team_reports_roles_skills_and_overlaps(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(b.main(['--project', td, '--platforms', 'antigravity', 'codex',
+                                         '--preset', 'web', 'kicad-core', '--with-skills', '--apply']), 0)
+            # Add one custom Antigravity role to verify custom-role reporting.
+            (p / '.agents/agents/custom-hw.md').write_text(
+                '---\nname: "custom-hw"\nmodel: inherit\nmainAgent: false\n'
+                'commandExecutionPolicy: sandbox\ntools: [read_file, run_command]\n---\n\nCustom\n',
+                encoding='utf-8',
+            )
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(b.main(['--project', td, '--audit-team']), 0)
+            report = out.getvalue()
+            self.assertIn('antigravity (11):', report)
+            self.assertIn('(custom: custom-hw)', report)
+            self.assertIn('agy-skills  ( 8):', report)
+            self.assertIn('OVERLAP [software] (3 roles): backend, frontend, integration-tester', report)
+            self.assertIn('OVERLAP [kicad] (2 roles): circuit-designer, component-engineer', report)
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(b.main(['--project', td, '--platforms', 'antigravity',
+                                         '--preset', 'freecad-lean', '--apply']), 0)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(b.main(['--project', td, '--audit-team']), 0)
+            self.assertIn('Overlapping Antigravity profiles: none', out.getvalue())
 
     def test_domain_scripts_compile(self):
         for script in (ROOT/'domains').rglob('*.py'):

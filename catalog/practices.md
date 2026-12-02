@@ -4,6 +4,7 @@
 - Identify the real task, acceptance criteria, and non-goals. Ask for guidance only when a decision materially changes scope or risks data/security.
 - Prefer existing patterns. Avoid unrequested refactors or new dependencies.
 - Define clear file ownership when parallel agents may make edits; do not concurrently edit the same files.
+- Stay within the file paths and scope delegated to you; avoid scanning unrelated historical reports or large generated files, and return a concise distilled summary rather than raw tool dumps.
 - Report observations separately from assumptions. Provide concrete file paths, line numbers where available, and verification evidence.
 - Never touch production systems, delete persistent data, rotate secrets, or deploy without explicit authorization.
 - For code-writing roles, run targeted tests and explain anything not verified. For review-only roles, do not change source code or persistent data.
