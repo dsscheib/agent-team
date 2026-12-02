@@ -427,6 +427,9 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('`claude-sonnet-5.5` at the listed effort', b.escalation_doc_header('copilot'))
         self.assertIn('Work directly on narrow single-track tasks', b.STARTER_AGENTS_MD)
         self.assertIn('Bound every subagent prompt', b.STARTER_AGENTS_MD)
+        self.assertIn('cheaper model than this session\'s top-tier model', b.STARTER_AGENTS_MD)
+        self.assertIn('Gemini 4 Carbon', b.STARTER_AGENTS_MD)
+        self.assertIn('context is already large', b.STARTER_AGENTS_MD)
         self.assertIn('context isolation', b.STARTER_AGENTS_MD)
 
     def test_agents_md_escalation_is_tool_neutral_and_tools_get_their_own_file(self):
