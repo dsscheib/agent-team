@@ -69,7 +69,7 @@ SCOPE = {
 }
 DEFAULT_SCOPE = 'Work only within your delegated scope and coordinate changes with the parent agent.'
 
-STARTER_AGENTS_MD = '''# Project instructions
+SOFTWARE_STARTER_HEAD = '''# Project instructions
 
 ## Overview
 Describe the purpose, audience, and key workflows of this repository.
@@ -87,15 +87,16 @@ Describe the purpose, audience, and key workflows of this repository.
 - Never deploy or modify production data without explicit permission.
 
 ## Test commands
-- TODO: Add build, lint, unit and integration commands.
+- TODO: Add build, lint, unit and integration commands.'''
 
-## Agent delegation
-- Work directly on narrow single-track tasks (1-3 files, docs, or trivial edits) instead of paying subagent bootstrap overhead. Delegate such a task anyway when the matching specialist runs on a cheaper model than this session's top-tier model (such as Fable, GPT-6.2 Astra or Gemini 4 Carbon), or when this session's context is already large, since every turn here re-reads it. Delegate when work benefits from parallel tracks, context isolation (noisy tests, builds, verification tools, or wide research), disjoint file ownership, or an independent read-only review. The parent retains integration responsibility.
+DELEGATION_SECTION = '''## Agent delegation
+- Work directly on narrow single-track tasks (1-3 files, docs, or trivial edits) instead of paying subagent bootstrap overhead. Delegate such a task anyway when the matching specialist runs on a cheaper model than this session's top-tier model (such as Fable, GPT-6.2 Astra or Gemini 4 Carbon; on Antigravity, `.agents/agents/*.md` roles use `model: inherit`, so delegating from a one-model session saves nothing, while `/swarm` and `/run-workflow` workers can run a cheaper model), or when this session's context is already large, since every turn here re-reads it. Delegate when work benefits from parallel tracks, context isolation (noisy tests, builds, verification tools, or wide research), disjoint file ownership, or an independent read-only review. The parent retains integration responsibility.
 - Bound every subagent prompt to explicit file paths, diffs, or line ranges, instruct workers not to scan unrelated history or logs, and request concise distilled summaries rather than raw tool dumps.
 - Avoid concurrent changes to overlapping files.
 - Pass explicit file paths or diffs when delegating to read-only reviewers (Antigravity CLI reviewers have `read_file` for repository inspection, without local search or shell tools).
-- Review the result of each delegated task before accepting it.
-'''
+- Review the result of each delegated task before accepting it.'''
+
+STARTER_AGENTS_MD = f'{SOFTWARE_STARTER_HEAD}\n\n{DELEGATION_SECTION}\n'
 
 
 def caps(role):
@@ -276,34 +277,36 @@ TOOL_NOTES = {
     'claude': "Set the subagent's `model` and `effort` to the listed values; they override the agent file. This is an explicit instruction to run that subagent at the listed effort.",
     'codex': 'Pass the listed values as the model and reasoning effort overrides when spawning the agent.',
     'copilot': 'Copilot CLI uses `model` and `reasoning_effort` on the `task` call. For "Agent model," pass only `reasoning_effort` and let the profile resolve the model. Select an explicit session model first: under Auto, every subagent runs on the session model, ignoring both overrides and the agent\'s own model, including a required one. Copilot does not report an unavailable override; the task silently runs on the session model. The same applies to an agent\'s preferred model such as `mai-code-2`, and a model override on the call replaces it. Before relying on a GPT-6.2 row, confirm the account offers that model; if it does not, use `claude-sonnet-5.5` at the listed effort for roles without a required model.',
-    'antigravity': (
-        'Antigravity subagents inherit the session model (`model: inherit`); custom `.md` files accept only tiers '
-        '(`flash_lite` -> `gemini-3.5-flash-lite`, `flash` -> `gemini-4-hydrogen-tiered-high`, '
-        '`pro` -> `gemini-4-hydrogen-tiered-xhigh` on agy 1.5.21), and `invoke_subagent` `Model` does not override '
-        '`model: inherit`. For everyday work on Google AI Pro/Ultra, configure `Orchestrator` in `/model` with a '
-        'frontier `Planner` (`Gemini 4 Neon`, `Gemini 4 Carbon`, or `Claude Opus 5.5`), a fast `Executor` '
-        '(`Gemini 4 Hydrogen`, `Gemini 4 Neon`, or `Claude Sonnet 5.5`), and per-role `Effort` (default `high`). '
-        'Under `Orchestrator`, `model: inherit` subagents inherit the `Executor` model (not the `Planner`), which '
-        'fits routine implementers and testers while Orchestrator handles plan/re-plan self-correction. Because '
-        'agents cannot switch `/model` or start `/swarm` on their own (1.5.13+), recommend one of these to the user '
-        'when escalation is needed: (1) switch `/model` (allowed mid-turn for the next message in 1.5.17+) to '
-        '`Gemini 4 Neon` (High/XHigh), `Gemini 4 Carbon` (High), or `Claude Opus 5.5` (High) and re-delegate; '
-        '(2) run a standalone frontier review via `agy --agent <reviewer> --model <frontier-id>` (all read-only '
-        '`reviewer` roles set `mainAgent: true`); (3) run `/boost` for hard single-track bugs, algorithms, or race '
-        'conditions; or (4) start `/swarm` (not `/teamwork`) naming per-worker models (e.g., `gemini-4-hydrogen-high` '
+    'antigravity': '\n'.join([
+        '- **Session model inheritance & Orchestrator:** Antigravity `.agents/agents/*.md` subagents inherit the '
+        'session model (`model: inherit`); custom `.md` files accept only tiers (`flash_lite` -> `gemini-3.5-flash-lite`, '
+        '`flash` -> `gemini-4-hydrogen-tiered-high`, `pro` -> `gemini-4-hydrogen-tiered-xhigh` on agy 1.5.21), and '
+        '`invoke_subagent` `Model` does not override `model: inherit`. For everyday work on Google AI Pro/Ultra, '
+        'configure `Orchestrator` in `/model` with a frontier `Planner` (`Gemini 4 Neon`, `Gemini 4 Carbon`, or '
+        '`Claude Opus 5.5`), a fast `Executor` (`Gemini 4 Hydrogen`, `Gemini 4 Neon`, or `Claude Sonnet 5.5`), and '
+        'per-role `Effort` (default `high`). Under `Orchestrator`, `model: inherit` subagents inherit the `Executor` '
+        'model (not the `Planner`), fitting routine implementers and testers while Orchestrator handles plan/re-plan '
+        'self-correction.',
+        '- **Escalation options (recommend to the user):** Agents cannot switch `/model` or start `/swarm` on their own '
+        '(1.5.13+). Recommend one of these when escalation is needed: (1) switch `/model` (allowed mid-turn for the next '
+        'message in 1.5.17+) to `Gemini 4 Neon` (High/XHigh), `Gemini 4 Carbon` (High), or `Claude Opus 5.5` (High) and '
+        're-delegate; (2) run a standalone frontier review via `agy --agent <reviewer> --model <frontier-id>` (all '
+        'read-only `reviewer` roles set `mainAgent: true`); (3) run `/boost` for hard single-track bugs, algorithms, or '
+        'race conditions; or (4) start `/swarm` (not `/teamwork`) naming per-worker models (e.g., `gemini-4-hydrogen-high` '
         'or `gemini-pro-orchestrator-neon` for implementers alongside `gemini-4-neon-high`, `gemini-4-neon-xhigh`, '
         '`gemini-4-carbon-high`, or `claude-opus-5-5-high` for verifiers) for parallel tracks or cross-model '
-        'verification (reserve `/teamwork` for multi-milestone projects in `~/teamwork_projects/`). For higher '
-        'autonomy, use `workspace: "share"` (or `"branch"`) on `invoke_subagent` / `run_workflow` for parallel '
-        'implementers (includes uncommitted changes in 1.5.5+), `/run-workflow` for repeatable fan-out audits or '
-        'reviewer->fixer->reviewer loops (`mainAgent: false` roles work), and `/plan` followed by `/goal` for '
-        'long-running verified objectives. Pass explicit file paths or diffs to read-only CLI reviewers '
+        'verification (reserve `/teamwork` for multi-milestone projects in `~/teamwork_projects/`).',
+        '- **Workflows & autonomous execution:** Use `workspace: "share"` (or `"branch"`) on `invoke_subagent` / '
+        '`run_workflow` for parallel implementers (includes uncommitted changes in 1.5.5+), `/run-workflow` for '
+        'repeatable fan-out audits or reviewer->fixer->reviewer loops (`mainAgent: false` roles work), and `/plan` '
+        'followed by `/goal` for long-running verified objectives.',
+        '- **CLI reviewer scope & sandbox rules:** Pass explicit file paths or diffs to read-only CLI reviewers '
         '(`commandExecutionPolicy: off`, no local search or shell tools; research roles also receive `search_web`). '
         'Sandboxed commands hide `~/.config` except `git` and `go` and block outbound network by default (1.5.10+); '
         'for KiCad (`check_availability.py` reading `~/.config/distributor-api`, `kicad-cli`) and FreeCAD Flatpak, '
         'use `auto` mode where available or `accept-edits` + `proceed-in-sandbox` with scoped `permissions.allow` '
-        'rules in `~/.gemini/antigravity-cli/settings.json`.'
-    ),
+        'rules in `~/.gemini/antigravity-cli/settings.json`.',
+    ]),
 }
 
 
@@ -376,7 +379,8 @@ def context_sections(roles):
 
 
 def agents_md(roles):
-    head = STARTER_AGENTS_MD.strip() if 'software' in used_domains(roles) else '# Project instructions'
+    head = (STARTER_AGENTS_MD.strip() if 'software' in used_domains(roles)
+            else f'# Project instructions\n\n{DELEGATION_SECTION}')
     return '\n\n'.join([head] + context_sections(roles)) + '\n'
 
 
@@ -397,7 +401,8 @@ def appendable_blocks(roles, context, tools=False, platforms=()):
     """
     blocks = {}
     if context:
-        blocks[Path('AGENTS.md')] = [(s.splitlines()[0].strip(), s + '\n') for s in context_sections(roles)]
+        blocks[Path('AGENTS.md')] = ([('## Agent delegation', DELEGATION_SECTION + '\n')]
+                                     + [(s.splitlines()[0].strip(), s + '\n') for s in context_sections(roles)])
         if 'claude' in platforms:
             blocks[Path('CLAUDE.md')] = [('@AGENTS.md', CLAUDE_MD)]
         for platform in platforms:
@@ -448,16 +453,42 @@ def planned_files(platforms, roles, context, tools=False, skills=False):
                 files[src.relative_to(base)] = _read(src)
         if kits(roles):
             files[Path('.gitignore')] = GITIGNORE_BLOCK
-    if skills and 'antigravity' in platforms:
+    if skills:
         for name, src in selected_skills(roles):
             files[Path('.agents/skills') / name / 'SKILL.md'] = _read(src)
     return files
 
 
+def _strip_yaml_comment(value):
+    in_quote = None
+    escaped = False
+    for idx, ch in enumerate(value):
+        if escaped:
+            escaped = False
+            continue
+        if ch == '\\' and in_quote == '"':
+            escaped = True
+            continue
+        if ch in ('"', "'"):
+            if in_quote is None:
+                in_quote = ch
+            elif in_quote == ch:
+                in_quote = None
+            continue
+        if ch == '#' and in_quote is None and (idx == 0 or value[idx - 1] in (' ', '\t')):
+            return value[:idx].strip()
+    return value.strip()
+
+
 def _unquote(value):
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
-        return value[1:-1]
+    value = _strip_yaml_comment(value)
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value[1:-1]
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
     return value
 
 
@@ -478,30 +509,47 @@ def parse_antigravity_frontmatter(text):
                 data[block_key] = f'{data[block_key]} {stripped}'.strip() if data[block_key] else stripped
             continue
         block_key = None
-        if list_key and line.startswith((' ', '\t')) and stripped.startswith('- '):
-            data.setdefault(list_key, []).append(_unquote(stripped[2:]))
+        if not stripped or stripped.startswith('#'):
+            continue
+        if list_key and (stripped.startswith('- ') or stripped == '-'):
+            item = _unquote(stripped[2:]) if len(stripped) > 1 else ''
+            if not isinstance(data.get(list_key), list):
+                data[list_key] = []
+            if item:
+                data[list_key].append(item)
             continue
         list_key = None
         if ':' not in line:
             continue
         key, _, raw = line.partition(':')
-        key, raw = key.strip(), raw.strip()
-        if key == 'tools':
-            if raw.startswith('[') and raw.endswith(']'):
-                data['tools'] = [_unquote(part) for part in raw[1:-1].split(',') if part.strip()]
-            elif not raw:
-                data['tools'] = []
-                list_key = 'tools'
+        key, raw = key.strip(), _strip_yaml_comment(raw)
+        if raw.startswith('[') and raw.endswith(']'):
+            data[key] = [_unquote(part) for part in raw[1:-1].split(',') if _strip_yaml_comment(part)]
         elif raw in ('>', '>-', '|', '|-'):
             data[key] = ''
             block_key = key
+        elif not raw:
+            data[key] = ''
+            list_key = key
         else:
             data[key] = _unquote(raw)
     return data
 
 
+# Implementer roles whose domain checklist can be folded into --with-skills (.agents/skills/) instead of a
+# separate subagent (inspector and reviewer roles are excluded so independent checks and stronger models stay intact).
+SKILL_EQUIVALENTS = {
+    'database': 'database-migrations',
+    'devops': 'devops-ci',
+    'component-engineer': 'kicad-bom-sourcing',
+    'hardware-bringup': 'kicad-bringup-plan',
+    'electronics-enclosure': 'freecad-enclosure-design',
+    'slicer-specialist': 'freecad-fdm-printability',
+}
+
+
 def audit_team(project):
-    """Read-only report of installed roles, Antigravity skills, and identical-capability overlaps."""
+    """Read-only report of installed roles, domain skills, and identical-capability overlaps."""
     scanners = (
         ('antigravity', project / '.agents/agents', '*.md', lambda f: f.stem),
         ('claude', project / '.claude/agents', '*.md', lambda f: f.stem),
@@ -510,10 +558,13 @@ def audit_team(project):
     )
     print(f'Team Audit: {project}')
     agy_files = {}
+    installed_roles = set()
     for platform, folder, pattern, name_fn in scanners:
-        found = {name_fn(f): f for f in sorted(folder.glob(pattern)) if f.is_file()} if folder.is_dir() else {}
+        found = (dict(sorted((name_fn(f), f) for f in folder.glob(pattern) if f.is_file()))
+                 if folder.is_dir() else {})
         if platform == 'antigravity':
             agy_files = found
+        installed_roles.update(found)
         custom = [r for r in found if r not in ROLES]
         label = ', '.join(found) if found else 'none'
         suffix = f' (custom: {", ".join(custom)})' if custom else ''
@@ -522,24 +573,40 @@ def audit_team(project):
     skills_root = project / '.agents/skills'
     skills = (sorted(p.parent.name for p in skills_root.glob('*/SKILL.md') if p.is_file())
               if skills_root.is_dir() else [])
-    print(f'  agy-skills  ({len(skills):2d}): {", ".join(skills) if skills else "none"}')
+    print(f'  skills      ({len(skills):2d}): {", ".join(skills) if skills else "none"}')
+
+    skill_set = set(skills)
+    paired_with_skill = [f'{r} + {SKILL_EQUIVALENTS[r]}' for r in sorted(installed_roles)
+                         if SKILL_EQUIVALENTS.get(r) in skill_set]
+    if paired_with_skill:
+        print(f'Roles installed alongside their matching skill: {", ".join(paired_with_skill)}')
 
     groups = {}
     for role, path in agy_files.items():
         fm = parse_antigravity_frontmatter(_read(path))
         domain = ROLES[role]['domain'] if role in ROLES else 'custom'
         tools = tuple(sorted(fm.get('tools') or []))
-        key = (domain, fm.get('model', '?'), fm.get('mainAgent', '?'), fm.get('commandExecutionPolicy', '?'), tools)
+        role_skills = tuple(sorted(fm.get('skills') or []))
+        subagent = fm.get('subagent', 'true')
+        key = (domain, fm.get('model', '?'), fm.get('mainAgent', '?'), subagent,
+               fm.get('commandExecutionPolicy', '?'), tools, role_skills)
         groups.setdefault(key, []).append(role)
 
     overlaps = [(key, names) for key, names in groups.items() if len(names) >= 2]
     if overlaps:
         print('Overlapping Antigravity profiles (identical runtime model/policy/tools in same domain):')
-        for (domain, model, main_agent, policy, tools), names in overlaps:
+        for (domain, model, main_agent, subagent, policy, tools, role_skills), names in overlaps:
+            subagent_suffix = f', subagent={subagent}' if subagent != 'true' else ''
+            skills_suffix = f', skills={", ".join(role_skills)}' if role_skills else ''
             print(f'  OVERLAP [{domain}] ({len(names)} roles): {", ".join(names)}')
-            print(f'    profile: model={model}, mainAgent={main_agent}, policy={policy}, tools={", ".join(tools) or "none"}')
-        print('  Note: Keep separate roles only when you run them in parallel on disjoint files or preserve')
-        print('        distinct model tiers on other CLIs; otherwise fold domain checklists into --with-skills.')
+            print(f'    profile: model={model}, mainAgent={main_agent}{subagent_suffix}, '
+                  f'policy={policy}, tools={", ".join(tools) or "none"}{skills_suffix}')
+            equivalents = [f'{r} -> {SKILL_EQUIVALENTS[r]}' for r in names if r in SKILL_EQUIVALENTS]
+            if equivalents:
+                print(f'    skill equivalents (--with-skills): {", ".join(equivalents)}')
+        print('  Note: Separate roles sharing an Antigravity profile still make sense for parallel work on disjoint')
+        print('        files, independent implementation/test or security/architecture review pairs (e.g. software-lean,')
+        print('        review-only), or distinct model tiers on other CLIs; otherwise fold checklists into --with-skills.')
     elif agy_files:
         print('Overlapping Antigravity profiles: none')
     return 0
@@ -557,11 +624,11 @@ def main(argv=None):
     p.add_argument('--with-tools', action='store_true',
                    help='Also install the helper scripts and docs of each KiCad/FreeCAD domain selected')
     p.add_argument('--with-skills', action='store_true',
-                   help='Also install Antigravity domain skills (.agents/skills/) for selected domains')
+                   help='Also install portable domain skills (.agents/skills/) for selected domains')
     p.add_argument('--audit-team', action='store_true',
-                   help='Inspect installed roles and Antigravity skills in --project and flag overlapping profiles')
+                   help='Inspect installed roles and domain skills in --project and flag overlapping Antigravity profiles')
     p.add_argument('--apply', action='store_true', help='Actually install (default: preview/dry-run)')
-    p.add_argument('--list', action='store_true', help='List roles, presets, and Antigravity skills')
+    p.add_argument('--list', action='store_true', help='List roles, presets, and domain skills')
     p.add_argument('--skip-existing', action='store_true', help='Do not error on existing identical/different agent files; leave them unchanged')
     args = p.parse_args(argv)
     if args.list:
@@ -571,7 +638,7 @@ def main(argv=None):
         print('Roles:')
         for name, info in ROLES.items():
             print(f'  {name:22} {info["domain"]:9} {info["kind"]:12} {info["title"]}')
-        print('Antigravity skills (--with-skills):')
+        print('Domain skills (--with-skills):')
         for domain in DOMAIN_DIRS:
             if names := [s for s, _ in domain_skills(domain)]:
                 print(f'  {domain:9} {", ".join(names)}')
@@ -582,6 +649,9 @@ def main(argv=None):
     if not project.is_dir():
         p.error(f'Project directory does not exist: {project}')
     if args.audit_team:
+        if any((args.preset, args.roles, args.apply, args.with_agents_md,
+                args.with_tools, args.with_skills, args.skip_existing)):
+            p.error('--audit-team is read-only and cannot be combined with install flags')
         return audit_team(project)
     try:
         roles = selections(args)
@@ -619,8 +689,8 @@ def main(argv=None):
         print('Use --skip-existing to leave conflicting agent files untouched.', file=sys.stderr)
         return 2
     print(f'Project: {project}\nPlatforms: {", ".join(platforms)}\nRoles: {", ".join(roles)}')
-    if args.with_skills and 'antigravity' not in platforms:
-        print('Note: --with-skills installs Antigravity skills (.agents/skills/) only; include antigravity in --platforms to install them.')
+    if args.with_skills and 'claude' in platforms and not (project / '.claude/skills').exists():
+        print('Note: Claude Code reads skills from .claude/skills/; symlink .claude/skills -> ../.agents/skills if needed.')
     if kits(roles) and not args.with_tools:
         print(f'Note: add --with-tools for the {"/".join(kits(roles))} helper scripts the agents refer to.')
     if not args.with_agents_md:

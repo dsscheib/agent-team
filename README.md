@@ -51,7 +51,7 @@ python3 bootstrap.py --project ~/Projects/parts --platforms codex \
   --preset core --roles database devops --apply
 ```
 
-To generate initial project instructions, use `--with-agents-md` and edit the resulting `AGENTS.md`. When KiCad or FreeCAD roles are selected it includes an Electronics or Mechanical section with project facts to fill in. If `AGENTS.md` already exists (for example from another guidance package), only the domain sections it lacks are appended, matched by their heading; nothing else in it is changed, and reruns add nothing. It also gets a tool-neutral model escalation section for each domain selected, and each selected platform gets its escalation settings in `docs/agent-team/escalation-<tool>.md` (see [Model escalation](#model-escalation)). With `--platforms claude`, a `CLAUDE.md` containing `@AGENTS.md` is created, or that line appended to an existing one, because Claude Code reads `CLAUDE.md` rather than `AGENTS.md`.
+To generate initial project instructions, use `--with-agents-md` and edit the resulting `AGENTS.md`. When KiCad or FreeCAD roles are selected it includes an Electronics or Mechanical section with project facts to fill in. If `AGENTS.md` already exists (for example from another guidance package), only the sections it lacks (`Agent delegation`, domain sections, and model escalation) are appended, matched by their heading; nothing else in it is changed, and reruns add nothing. It also gets a tool-neutral model escalation section for each domain selected, and each selected platform gets its escalation settings in `docs/agent-team/escalation-<tool>.md` (see [Model escalation](#model-escalation)). With `--platforms claude`, a `CLAUDE.md` containing `@AGENTS.md` is created, or that line appended to an existing one, because Claude Code reads `CLAUDE.md` rather than `AGENTS.md`.
 
 ## KiCad and FreeCAD kits
 
@@ -80,7 +80,7 @@ Tested 2026-11-13 with KiCad 10.0.8 (the `complex_hierarchy` demo) and the FreeC
 - Agent definitions include recommended models, but **model availability and exact configuration support must be verified in your installed clients**.
 - Read-only specialist tool restrictions are best-effort and do not secure credentials or environments accessible through other tools.
 
-## Role selection & Antigravity skills
+## Role selection & domain skills
 
 Keep project teams focused (typically **3–6 roles per domain**). Add a separate role only when it buys at least one of:
 
@@ -88,17 +88,17 @@ Keep project teams focused (typically **3–6 roles per domain**). Add a separat
 2. **A distinct model or escalation tier** (e.g., frontier audit vs. fast implementation).
 3. **Disjoint file ownership** you run in parallel (e.g., `circuit-designer` vs. `pcb-layout` vs. `firmware`, or `backend` vs. `frontend`).
 
-Work directly on narrow 1–3 file tasks rather than paying multi-agent bootstrap overhead, unless the primary runs a top-tier model (Fable, GPT-6.2 Astra, Gemini 4 Carbon) and the specialist a cheaper one, or the primary's context is already large (every primary turn re-reads it); delegate when work splits cleanly into parallel tracks, needs context isolation (noisy tests, builds, verification scripts, or research), or warrants independent review, and pass explicit paths/line ranges so subagents return concise distilled summaries instead of raw dumps.
+Work directly on narrow 1–3 file tasks rather than paying multi-agent bootstrap overhead, unless the primary runs a top-tier model (Fable, GPT-6.2 Astra, Gemini 4 Carbon) and the specialist a cheaper one (on Antigravity, `.agents/agents/*.md` roles use `model: inherit`, so delegating from a one-model session saves nothing; `/swarm` and `/run-workflow` workers can run a cheaper model), or the primary's context is already large (every primary turn re-reads it); delegate when work splits cleanly into parallel tracks, needs context isolation (noisy tests, builds, verification scripts, or research), or warrants independent review, and pass explicit paths/line ranges so subagents return concise distilled summaries instead of raw dumps.
 
-When two specializations share identical runtime tools and models (such as `database` vs. `backend`, or `electronics-enclosure` vs. `cad-engineer`), use `--with-skills` (Antigravity `.agents/skills/<name>/SKILL.md`) so the domain checklist loads on demand without spawning another subagent:
+When two specializations share identical runtime tools and models (such as `database` vs. `backend`, or `electronics-enclosure` vs. `cad-engineer`), use `--with-skills` to install portable `.agents/skills/<name>/SKILL.md` checklists (discovered natively by Antigravity, Codex CLI, and GitHub Copilot CLI; symlink `.claude/skills` if desired for Claude Code) so domain guidance loads on demand without spawning another subagent:
 
-| Domain | Skills installed with `--with-skills` (`--platforms antigravity`) |
+| Domain | Skills installed with `--with-skills` (`.agents/skills/`) |
 |---|---|
 | Software | `database-migrations`, `devops-ci`, `performance-profiling`, `ux-accessibility` |
-| KiCad | `kicad-bom-sourcing`, `kicad-bringup-plan`, `kicad-dfm-oshpark`, `kicad-power-si-checks` |
+| KiCad | `kicad-bom-sourcing`, `kicad-bringup-plan`, `kicad-dfm-fab`, `kicad-power-si-checks` |
 | FreeCAD | `freecad-enclosure-design`, `freecad-fdm-printability` |
 
-Use `--audit-team --project PATH` (read-only) to inspect installed roles across platforms, list `.agents/skills/`, and flag Antigravity roles that share an identical `(domain, model, mainAgent, policy, tools)` runtime profile.
+Use `--audit-team --project PATH` (read-only) to inspect installed roles across platforms, list `.agents/skills/`, flag Antigravity roles that share an identical `(domain, model, mainAgent, subagent, policy, tools, skills)` runtime profile, and surface matching `--with-skills` equivalents.
 
 ## Role kinds
 
@@ -119,13 +119,14 @@ Codex has no per-agent tool list, and `sandbox_mode` in an agent file does not o
 | Codex | `.codex/agents/<role>.toml` (standalone; Codex discovers it without a `config.toml` entry, in a trusted project) |
 | Claude Code | `.claude/agents/<role>.md` |
 | Copilot CLI | `.github/agents/<role>.agent.md` |
-| Antigravity | `.agents/agents/<role>.md` (and `.agents/skills/<skill>/SKILL.md` with `--with-skills`) |
+| Antigravity | `.agents/agents/<role>.md` |
+| Domain skills (`--with-skills`) | `.agents/skills/<skill>/SKILL.md` (portable Agent Skills layout discovered by Antigravity, Codex CLI, and Copilot CLI) |
 
 ## Models and constraints
 
 - Codex defaults use GPT-6.2 Sol for most engineering (including component engineering, where footprint and pin errors force a board respin), GPT-6.1 Terra for UI, documentation and slicer work, and GPT-6.2 Astra for security, auditors, power electronics and signal integrity. Reasoning effort ranges from Medium to Extra High.
 - Claude defaults: Sonnet for implementation, Opus for the circuit designer (native schematic edits and design calculations), component engineering and electrical verification (where a pin, footprint or rating error forces a board respin), security, the software and mechanical auditors, power electronics and signal integrity, and Fable for the hardware auditor, the last review before a board is fabricated, where a missed error costs a respin. These use documented family aliases, **not** pinned versions; modify per project if desired.
-- Most Copilot roles inherit the CLI-selected model. Backend, frontend, integration testing, frontend testing and UX review prefer `mai-code-2`, and documentation prefers `mai-code-2-flash`, the same light tier that runs on GPT-6.1 Terra in Codex. These roles set `model-policy: preferred`, so an escalation can override the model. Security, auditors, power electronics and signal integrity pin `gpt-6.2-astra` with `model-policy: required`, so Copilot ignores a model override for them. Under either policy, if the account lacks the model, Copilot warns and runs the agent on the session model. Tools use the documented aliases `read`, `search`, `edit` and `execute`. Copilot silently ignores names it does not recognize. [Copilot CLI agent settings](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agent-frontmatter-fields)
+- Most Copilot roles inherit the CLI-selected model. Implementer, backend, frontend, integration testing, frontend testing and UX review prefer `mai-code-2`, and documentation prefers `mai-code-2-flash`, the same light tier that runs on GPT-6.1 Terra in Codex. These roles set `model-policy: preferred`, so an escalation can override the model. Security, auditors, power electronics and signal integrity pin `gpt-6.2-astra` with `model-policy: required`, so Copilot ignores a model override for them. Under either policy, if the account lacks the model, Copilot warns and runs the agent on the session model. Tools use the documented aliases `read`, `search`, `edit` and `execute`. Copilot silently ignores names it does not recognize. [Copilot CLI agent settings](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agent-frontmatter-fields)
 - Antigravity defaults: `model: inherit` for every role. Custom `.agents/agents/<role>.md` files accept only the tiers `inherit`, `flash_lite`, `flash` and `pro` (not exact model IDs or effort levels). In `agy 1.5.21` (tested 2026-12-01 against `gemini-4-neon-high`), `flash_lite` resolved to `gemini-3.5-flash-lite`, `flash` to `gemini-4-hydrogen-tiered-high`, and `pro` to `gemini-4-hydrogen-tiered-xhigh`, and `invoke_subagent`'s `Model` argument did not override `model: inherit`; under `Orchestrator`, `inherit` runs on the Orchestrator's **Executor** model. Tools use documented CLI names verified live on `agy 1.5.21`: `read_file` on every role, `search_web` on the 11 research-oriented roles (`security`, `auditor-advisor`, `component-engineer`, `circuit-designer`, `electrical-verifier`, `pcb-manufacturing`, `power-electronics`, `signal-integrity`, `hardware-auditor`, `mechanical-engineer`, `mechanical-auditor`), `write_file` and `edit_file` for edit roles, and `run_command` with `commandExecutionPolicy: sandbox` for run roles (`commandExecutionPolicy: off` without `run_command` for read-only reviewers); `send_message` and `manage_task` are injected implicitly by CLI. Legacy `grep_search` (silently dropped on CLI) and `find_by_name` are excluded because unknown tool names can hang subagents—pass explicit file paths or diffs when delegating to a CLI reviewer. Read-only `reviewer` roles set `mainAgent: true` for direct `agy --agent <role> --model <id>` frontier audits without cluttering `/agents` with all 30 roles; implementers, testers and inspectors set `mainAgent: false` (which still work as `type_name` in `run_workflow`). See [Antigravity CLI (consumer plans): primary agent, escalation, and autonomy](#antigravity-cli-consumer-plans-primary-agent-escalation-and-autonomy) below.
 - For every platform, real tool permissions and model availability can vary by version, plan, or environment.
 
@@ -142,13 +143,13 @@ In the tables below, Sol means `gpt-6.2-sol`, Terra means `gpt-6.1-terra`, and A
 
 | Project / preset | Recommended primary | Adjust for the task |
 |---|---|---|
-| General software / `core` | Sol High | Medium for small, well-defined changes; Astra High for difficult architecture or elusive failures. |
+| General software / `core`, `software-lean` | Sol High | Medium for small, well-defined changes; Astra High for difficult architecture or elusive failures. |
 | Web application / `web` | Sol High | Terra Medium for sessions dominated by styling, visual iteration and content. |
 | Backend, API, database / `service` | Sol High | Astra High for distributed consistency, major migrations or complex security architecture. |
 | Broad software / `full` | Sol High | Astra High for major redesigns across subsystems. |
-| Ordinary PCB / `kicad-core` | Sol High | Astra High when novel circuit design and unresolved engineering decisions dominate. |
+| Ordinary PCB / `kicad-core`, `kicad-lean` | Sol High | Astra High when novel circuit design and unresolved engineering decisions dominate. |
 | Complex electronics / `kicad-full` | Astra High | Sol High for implementation after architecture and constraints are settled. |
-| Ordinary CAD and FDM / `freecad-core` | Sol High | Medium for simple dimensional edits and familiar parametric parts. |
+| Ordinary CAD and FDM / `freecad-core`, `freecad-lean` | Sol High | Medium for simple dimensional edits and familiar parametric parts. |
 | Complex assemblies / `freecad-full` | Astra High | Sol High for straightforward modeling and enclosure implementation. |
 | Combined PCB, firmware and enclosure | Astra High | Extra High (`xhigh`) for major cross-domain design reviews or especially difficult tradeoffs. |
 
@@ -162,6 +163,7 @@ Generated agent files have one fixed model and effort. The upward overrides belo
 
 | Specialist | Task-specific override |
 |---|---|
+| `implementer` | Astra High for complex concurrency, state machines, distributed consistency and cross-cutting architecture; retain Sol High for ordinary implementation. |
 | `frontend` | Sol High for complex state management, asynchronous behavior and application logic; retain Terra Medium for visual/component work. |
 | `devops` | Sol Medium for small, familiar CI edits. |
 | `integration-tester` | Sol Medium when running established suites; retain High for test design involving concurrency, recovery, authorization or migrations. |
@@ -191,13 +193,13 @@ In the tables below, Opus, Sonnet and Fable are the Claude Code aliases `opus`, 
 
 | Project / preset | Recommended primary | Adjust for the task |
 |---|---|---|
-| General software / `core` | Opus High | Medium for small, well-defined changes; Fable High for difficult architecture or elusive failures. |
+| General software / `core`, `software-lean` | Opus High | Medium for small, well-defined changes; Fable High for difficult architecture or elusive failures. |
 | Web application / `web` | Opus High | Sonnet Medium for sessions dominated by styling, visual iteration and content. |
 | Backend, API, database / `service` | Opus High | Fable High for distributed consistency, major migrations or complex security architecture. |
 | Broad software / `full` | Opus High | Fable High for major redesigns across subsystems. |
-| Ordinary PCB / `kicad-core` | Opus High | Fable High when novel circuit design and unresolved engineering decisions dominate. |
+| Ordinary PCB / `kicad-core`, `kicad-lean` | Opus High | Fable High when novel circuit design and unresolved engineering decisions dominate. |
 | Complex electronics / `kicad-full` | Fable High | Opus High for implementation after architecture and constraints are settled. |
-| Ordinary CAD and FDM / `freecad-core` | Opus High | Medium for simple dimensional edits and familiar parametric parts. |
+| Ordinary CAD and FDM / `freecad-core`, `freecad-lean` | Opus High | Medium for simple dimensional edits and familiar parametric parts. |
 | Complex assemblies / `freecad-full` | Fable High | Opus High for straightforward modeling and enclosure implementation. |
 | Combined PCB, firmware and enclosure | Fable High | Extra High (`xhigh`) for major cross-domain design reviews or especially difficult tradeoffs. |
 
@@ -209,6 +211,7 @@ Generated Claude agent files set `model` (Sonnet or Opus, from `claude_model` in
 
 | Specialist | Default | Task-specific override |
 |---|---|---|
+| `implementer` | Sonnet | Sonnet High, then Opus High for complex concurrency, state machines, distributed consistency and cross-cutting architecture; retain Sonnet for ordinary implementation. |
 | `frontend` | Sonnet | Sonnet High, then Opus High for complex state management, asynchronous behavior and application logic; retain Sonnet for visual/component work. |
 | `devops` | Sonnet | Medium effort for small, familiar CI edits. |
 | `integration-tester` | Sonnet | Sonnet High, then Opus High for test design involving concurrency, recovery, authorization or migrations; retain Sonnet for running established suites. |
@@ -233,7 +236,7 @@ Component engineering and electrical verification run on Opus by default, like t
 The generated `docs/agent-team/escalation-copilot.md` gives the model and reasoning effort for each task. These recommendations are based on the roles' responsibilities and the models' published strengths. [GitHub Copilot model comparison](https://docs.github.com/en/copilot/reference/ai-models/model-comparison) · [OpenAI model guide](https://learn.chatgpt.com/docs/models)
 
 - **GPT-6.2 Sol** at High for complex frontend logic and unexplained CAD failures, and Medium for slicer scripting and export automation.
-- **GPT-6.2 Astra** at High for PCB layout tradeoffs, board bring-up and conflicting enclosure requirements. These tasks can require several rounds of diagnosis and verification.
+- **GPT-6.2 Astra** at High for complex software concurrency, state machines and cross-cutting architecture (`implementer`), PCB layout tradeoffs, board bring-up and conflicting enclosure requirements. These tasks can require several rounds of diagnosis and verification.
 - **Claude Sonnet 5.5, then Claude Opus 5.5**, both at High, for failure-mode test design, novel circuit design, final fabrication review, coupled mechanical analysis and difficult printability decisions. Sonnet is the mid-tier first step; Opus runs only if Sonnet also falls short.
 - **Agent model** at Extra High (`xhigh`) for complex security reviews, comprehensive audits and difficult power or signal-integrity work. The profile selects its required Astra model, and the dispatch sets the effort.
 
@@ -255,7 +258,7 @@ Because `.agents/agents/*.md` subagents use `model: inherit` and cannot pin exac
   - **Permission baseline (`settings.json`):** Use `auto` mode where available, or `"agentMode": "accept-edits"` + `"toolPermission": "proceed-in-sandbox"` + `"enableTerminalSandbox": true` on accounts where `--mode auto` is unavailable. Pair higher autonomy with `"allowNonWorkspaceAccess": false`, `"notifications": true`, a `"deny"` safety floor (`command(rm -rf /)`, `command(sudo)`, `read_file(~/.ssh)`, `write_file(~/.ssh)`, `read_file(~/.aws)`), and `"ask"` rules on `command(git push)` and destructive git commands.
   - **Sandbox & hardware kits (`1.5.10+`):** Sandboxed commands hide `~/.config` except `git` and `go` and block outbound network by default. Add targeted `permissions.allow` rules in `~/.gemini/antigravity-cli/settings.json` for local verification (`command(python3 -m unittest)`, `command(python3 tools/kicad/doctor.py)`, `command(python3 tools/kicad/verify.py)`, `command(python3 tools/kicad/layout_metrics.py)`, `command(python3 tools/freecad/doctor.py)`, `command(python3 tools/freecad/check_build_volume.py)`, `command(flatpak run --command=FreeCADCmd org.freecad.FreeCAD)`, and `read_file(/home/<user>/.config/kicad)` if `kicad-cli` reads user config). For `check_availability.py`, prefer `command(python3 tools/kicad/check_availability.py)` over mounting `~/.config/distributor-api` globally into the sandbox so distributor `.env` credentials are not exposed to arbitrary shell commands.
   - **Long-running objectives (`/plan` → `/goal`):** Align on requirements and checks with `/plan`, then run `/goal <objective with explicit verification criteria>` so the agent keeps iterating until verified and waits for background subagents/tasks (`1.5.19` auto-resume).
-  - **Optional `.agents/hooks.json` guardrails:** Workspace hooks fire on **both** the primary agent and subagents (verified on `agy 1.5.21`), making `PreToolUse` (`decision: "deny"`) effective for team-wide safety guardrails. If you configure a `Stop` verification hook, guard it with `executionNum == 0`, `fullyIdle == true`, and a state/scope check—do **not** rely solely on `continuationActive` (observed remaining `false` at `executionNum: 1` on `agy 1.5.21`).
+  - **Optional `.agents/hooks.json` guardrails:** Workspace hooks fire on **both** the primary agent and subagents (verified on `agy 1.5.21`), making `PreToolUse` (`decision: "deny"`) effective for team-wide safety guardrails. If you configure a `Stop` verification hook, guard it with `terminationReason == "NO_TOOL_CALL"`, `executionNum == 0`, `fullyIdle == true`, and a state/scope check—do **not** rely solely on `continuationActive` (observed remaining `false` at `executionNum: 1` on `agy 1.5.21`).
 - **CLI reviewer scope & reloading:** In Antigravity CLI, read-only reviewers (`commandExecutionPolicy: off`, no `run_command`) have `read_file` for repository inspection without a local grep/glob tool (research reviewers also receive `search_web` for external lookup). Have the parent agent supply explicit file paths or diffs in the delegation prompt. Antigravity reloads `.agents/agents/*.md` on the next user turn as well as on restart.
 
 ### Model escalation
@@ -295,12 +298,14 @@ Documentation references (agent file fields and tool names for Codex and Copilot
 - https://code.claude.com/docs/en/sub-agents
 - https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli
 - https://antigravity.google/docs/subagents
+- https://antigravity.google/docs/skills
 - https://antigravity.google/docs/models
 - https://antigravity.google/docs/swarm
 - https://antigravity.google/docs/dynamic-workflows
 - https://antigravity.google/docs/commands/goal
 - https://antigravity.google/docs/sandbox
 - https://antigravity.google/docs/hooks
+- https://antigravity.google/docs/cli/reference
 
 ## Running tests
 

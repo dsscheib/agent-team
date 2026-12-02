@@ -25,7 +25,7 @@
 2. Assign non-overlapping file owners and record assumptions.
 3. Schematic and component work; ERC and netlist verification.
 4. PCB work; DRC with schematic parity and human visual inspection.
-5. Independent hardware audit and resolution log.
+5. Independent hardware audit and resolution log (pass explicit file, diff and report paths to read-only reviewers).
 6. Stage manufacturing outputs only after explicit release authorization.
 
 ### Safety policy
