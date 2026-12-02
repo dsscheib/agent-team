@@ -15,4 +15,4 @@
 - `python3 tools/freecad/check_build_volume.py reports/PART-geometry.json --volume X Y Z --object Pad` (replace `X Y Z` with your printer's build volume in mm)
 
 ### Safety policy
-Validation is necessary but not sufficient for mechanically safe or printable designs. Never send prints or change firmware automatically. Get an independent review before the final print.
+Validation is necessary but not sufficient for mechanically safe or printable designs. Never send prints or change firmware automatically. Get an independent review before the final print (pass explicit file and report paths to read-only reviewers).
