@@ -79,24 +79,39 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn('Edit', claude.split('---')[1])
         self.assertIn('"execute"', b.copilot_agent('performance'))
         self.assertNotIn('"edit"', b.copilot_agent('performance'))
-        self.assertIn('run_command', b.antigravity_agent('performance'))
-        self.assertNotIn('replace_file_content', b.antigravity_agent('performance'))
+        agy_perf_fm = b.antigravity_agent('performance').split('---')[1]
+        self.assertIn('run_command', agy_perf_fm)
+        self.assertNotIn('edit_file', agy_perf_fm)
+        self.assertNotIn('write_file', agy_perf_fm)
         self.assertNotIn('shell_tool', b.codex_agent('performance'))
         self.assertIn('shell_tool = false', b.codex_agent('security'))
         self.assertNotIn('Bash', b.claude_agent('security').split('---')[1])
 
     def test_only_documented_tool_names(self):
+        disallowed_agy = ('find_by_name', 'view_file', 'grep_search', 'write_to_file', 'replace_file_content')
         for role in b.ROLES:
-            self.assertNotIn('find_by_name', b.antigravity_agent(role))
+            agy_fm = b.antigravity_agent(role).split('---')[1]
+            for legacy in disallowed_agy:
+                self.assertNotIn(legacy, agy_fm, f'{role}: {legacy}')
             fm = b.copilot_agent(role).split('---')[1]
             self.assertNotIn('"grep"', fm)
             self.assertNotIn('"glob"', fm)
 
     def test_antigravity_policies_tools_and_guidance(self):
+        self.assertLessEqual(b.ANTIGRAVITY_WEB_ROLES, set(b.ROLES))
+        self.assertIn('component-engineer', b.ANTIGRAVITY_WEB_ROLES)
         for role in b.ROLES:
             c = b.caps(role)
             fm = b.antigravity_agent(role).split('---')[1]
             self.assertIn('model: inherit', fm, role)
+            self.assertIn('subagent: true', fm, role)
+            self.assertIn('  - read_file', fm, role)
+            expected_main = 'mainAgent: true' if b.ROLES[role]['kind'] == 'reviewer' else 'mainAgent: false'
+            self.assertIn(expected_main, fm, role)
+            if role in b.ANTIGRAVITY_WEB_ROLES:
+                self.assertIn('  - search_web', fm, role)
+            else:
+                self.assertNotIn('search_web', fm, role)
             if c['run']:
                 self.assertIn('commandExecutionPolicy: sandbox', fm, role)
                 self.assertNotIn('commandExecutionPolicy: off', fm, role)
@@ -106,18 +121,19 @@ class BootstrapTests(unittest.TestCase):
                 self.assertNotIn('commandExecutionPolicy: sandbox', fm, role)
                 self.assertNotIn('run_command', fm, role)
             if c['edit']:
-                self.assertIn('  - write_to_file', fm, role)
-                self.assertIn('  - replace_file_content', fm, role)
+                self.assertIn('  - write_file', fm, role)
+                self.assertIn('  - edit_file', fm, role)
             else:
-                self.assertNotIn('write_to_file', fm, role)
-                self.assertNotIn('replace_file_content', fm, role)
+                self.assertNotIn('write_file', fm, role)
+                self.assertNotIn('edit_file', fm, role)
             self.assertNotIn('argon', b.antigravity_agent(role).lower(), role)
         self.assertIn('read_file', b.STARTER_AGENTS_MD)
         notes = b.escalation_doc_header('antigravity')
-        self.assertIn('Orchestrator (Neon)', notes)
-        self.assertIn('Orchestrator (Carbon)', notes)
+        for expected in ('Orchestrator', 'Executor', '/swarm', '/run-workflow', '/boost', '/goal',
+                         'agy --agent', '~/.config', 'workspace: "share"'):
+            self.assertIn(expected, notes)
+        self.assertNotIn('Swarm (/teamwork)', notes)
         self.assertNotIn('argon', notes.lower())
-        self.assertIn('Swarm', notes)
 
     def test_copilot_astra_roles_pin_gpt_6_2_astra(self):
         pinned = b.copilot_agent('security').split('---')[1].splitlines()

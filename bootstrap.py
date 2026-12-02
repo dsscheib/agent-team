@@ -79,7 +79,7 @@ Describe the purpose, audience, and key workflows of this repository.
 ## Agent delegation
 - Delegate bounded code and test tasks to the matching specialist by default (specialists run cheaper models); work directly only on docs, trivial edits, or when none fits. The parent retains integration responsibility.
 - Avoid concurrent changes to overlapping files.
-- Pass explicit file paths or diffs when delegating to read-only reviewers (Antigravity CLI reviewers have `read_file` only, without search or shell tools).
+- Pass explicit file paths or diffs when delegating to read-only reviewers (Antigravity CLI reviewers have `read_file` for repository inspection, without local search or shell tools).
 - Review the result of each delegated task before accepting it.
 '''
 
@@ -195,14 +195,29 @@ def copilot_agent(role):
     return frontmatter(role, lines)
 
 
+# Research-oriented roles that benefit from Antigravity's read-only search_web tool
+# (datasheets, EDA models, fab rules, material specs, standards, and security advisories).
+ANTIGRAVITY_WEB_ROLES = frozenset({
+    'security', 'auditor-advisor',
+    'component-engineer', 'circuit-designer', 'electrical-verifier', 'pcb-manufacturing',
+    'power-electronics', 'signal-integrity', 'hardware-auditor',
+    'mechanical-engineer', 'mechanical-auditor',
+})
+
+
 def antigravity_agent(role):
-    # Only tool names Antigravity maps cleanly; an unknown name can hang older builds.
+    # Documented Antigravity CLI tool names verified on agy 1.5.21; unknown tool names can hang subagents.
+    # send_message and manage_task are injected implicitly by Antigravity CLI.
     c = caps(role)
-    tools = (['view_file', 'grep_search']
-             + (['write_to_file', 'replace_file_content'] if c['edit'] else [])
+    tools = (['read_file']
+             + (['search_web'] if role in ANTIGRAVITY_WEB_ROLES else [])
+             + (['write_file', 'edit_file'] if c['edit'] else [])
              + (['run_command'] if c['run'] else []))
     exec_policy = 'sandbox' if c['run'] else 'off'
-    lines = [f'model: {ROLES[role]["antigravity_model"]}', 'mainAgent: false', 'subagent: true',
+    # Expose read-only reviewers as main agents for direct `agy --agent <role> --model <id>` frontier audits
+    # without cluttering `/agents` with all roles; run_workflow accepts mainAgent: false roles cleanly.
+    main_agent = 'true' if ROLES[role]['kind'] == 'reviewer' else 'false'
+    lines = [f'model: {ROLES[role]["antigravity_model"]}', f'mainAgent: {main_agent}', 'subagent: true',
              f'commandExecutionPolicy: {exec_policy}', 'tools:'] + [f'  - {t}' for t in tools]
     return frontmatter(role, lines)
 
@@ -247,7 +262,34 @@ TOOL_NOTES = {
     'claude': "Set the subagent's `model` and `effort` to the listed values; they override the agent file. This is an explicit instruction to run that subagent at the listed effort.",
     'codex': 'Pass the listed values as the model and reasoning effort overrides when spawning the agent.',
     'copilot': 'Copilot CLI uses `model` and `reasoning_effort` on the `task` call. For "Agent model," pass only `reasoning_effort` and let the profile resolve the model. Select an explicit session model first: under Auto, every subagent runs on the session model, ignoring both overrides and the agent\'s own model, including a required one. Copilot does not report an unavailable override; the task silently runs on the session model. The same applies to an agent\'s preferred model such as `mai-code-2`, and a model override on the call replaces it. Before relying on a GPT-6.2 row, confirm the account offers that model; if it does not, use `claude-sonnet-5.5` at the listed effort for roles without a required model.',
-    'antigravity': 'Antigravity subagents inherit the session model (`model: inherit`). For everyday work, run `Orchestrator (Neon)` as the primary (or `Orchestrator (Carbon)` for complex long-horizon architecture). For escalated tasks, switch to a frontier session model directly (`Gemini 4 Neon` High/XHigh or `Gemini 4 Carbon` High), or use Swarm (`/teamwork`) when you need to pin individual roles to exact model IDs (e.g., `gemini-4-neon-high`, `gemini-4-neon-xhigh`, `gemini-4-carbon-high`, or `claude-opus-5-5-high` for auditors alongside `gemini-4-hydrogen-high` or `gemini-pro-orchestrator-neon` for implementers). When delegating to a read-only reviewer on Antigravity CLI, pass explicit file paths or diffs because reviewers only receive `read_file`.',
+    'antigravity': (
+        'Antigravity subagents inherit the session model (`model: inherit`); custom `.md` files accept only tiers '
+        '(`flash_lite` -> `gemini-3.5-flash-lite`, `flash` -> `gemini-4-hydrogen-tiered-high`, '
+        '`pro` -> `gemini-4-hydrogen-tiered-xhigh` on agy 1.5.21), and `invoke_subagent` `Model` does not override '
+        '`model: inherit`. For everyday work on Google AI Pro/Ultra, configure `Orchestrator` in `/model` with a '
+        'frontier `Planner` (`Gemini 4 Neon`, `Gemini 4 Carbon`, or `Claude Opus 5.5`), a fast `Executor` '
+        '(`Gemini 4 Hydrogen`, `Gemini 4 Neon`, or `Claude Sonnet 5.5`), and per-role `Effort` (default `high`). '
+        'Under `Orchestrator`, `model: inherit` subagents inherit the `Executor` model (not the `Planner`), which '
+        'fits routine implementers and testers while Orchestrator handles plan/re-plan self-correction. Because '
+        'agents cannot switch `/model` or start `/swarm` on their own (1.5.13+), recommend one of these to the user '
+        'when escalation is needed: (1) switch `/model` (allowed mid-turn for the next message in 1.5.17+) to '
+        '`Gemini 4 Neon` (High/XHigh), `Gemini 4 Carbon` (High), or `Claude Opus 5.5` (High) and re-delegate; '
+        '(2) run a standalone frontier review via `agy --agent <reviewer> --model <frontier-id>` (all read-only '
+        '`reviewer` roles set `mainAgent: true`); (3) run `/boost` for hard single-track bugs, algorithms, or race '
+        'conditions; or (4) start `/swarm` (not `/teamwork`) naming per-worker models (e.g., `gemini-4-hydrogen-high` '
+        'or `gemini-pro-orchestrator-neon` for implementers alongside `gemini-4-neon-high`, `gemini-4-neon-xhigh`, '
+        '`gemini-4-carbon-high`, or `claude-opus-5-5-high` for verifiers) for parallel tracks or cross-model '
+        'verification (reserve `/teamwork` for multi-milestone projects in `~/teamwork_projects/`). For higher '
+        'autonomy, use `workspace: "share"` (or `"branch"`) on `invoke_subagent` / `run_workflow` for parallel '
+        'implementers (includes uncommitted changes in 1.5.5+), `/run-workflow` for repeatable fan-out audits or '
+        'reviewer->fixer->reviewer loops (`mainAgent: false` roles work), and `/plan` followed by `/goal` for '
+        'long-running verified objectives. Pass explicit file paths or diffs to read-only CLI reviewers '
+        '(`commandExecutionPolicy: off`, no local search or shell tools; research roles also receive `search_web`). '
+        'Sandboxed commands hide `~/.config` except `git` and `go` and block outbound network by default (1.5.10+); '
+        'for KiCad (`check_availability.py` reading `~/.config/distributor-api`, `kicad-cli`) and FreeCAD Flatpak, '
+        'use `auto` mode where available or `accept-edits` + `proceed-in-sandbox` with scoped `permissions.allow` '
+        'rules in `~/.gemini/antigravity-cli/settings.json`.'
+    ),
 }
 
 
