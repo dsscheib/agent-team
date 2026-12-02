@@ -2,8 +2,9 @@
 
 ## Scope and trust boundaries
 
-- **Project-local writes only:** `bootstrap.py` previews changes by default (`--apply` is required to write) and only writes inside the `--project` directory; it never modifies your home directory or global CLI configuration.
-- **Best-effort specialist restrictions:** Read-only (`reviewer`) and command-only (`inspector`) tool restrictions vary by AI platform and are not a substitute for OS, container, or network sandboxing.
+- **Project-local writes only.** `bootstrap.py` previews by default. It validates selected paths, rejects symlinks and nonregular targets, and rechecks paths before writing. It never changes global CLI configuration.
+- **No multi-file transaction.** Edits use guarded atomic replacement. Stop other edits to managed files during installation. Earlier writes are not rolled back if a later write fails.
+- **Permissions belong to the client.** Role scope and tool settings are not substitutes for a filesystem sandbox. For strict Codex reviews, use a separate read-only session with no external write-capable tools. Run inspectors in a disposable checkout or give them an explicitly writable report location.
 - **API credentials in `tools/kicad/check_availability.py`:** Credentials (`DIGIKEY_CLIENT_ID`, `DIGIKEY_CLIENT_SECRET`, `MOUSER_API_KEY`, and optional `FEEDER_URL`/`FEEDER_API_KEY`) are read from environment variables or `*.env` files in `$DISTRIBUTOR_API_DIR` (default `~/.config/distributor-api`). The script warns if `*.env` files have group/other permissions, never writes secrets into reports or error output, and requires `https://` for non-localhost `FEEDER_URL` endpoints.
 - **Hardware safety:** No tool or kit sends G-code, starts prints, flashes firmware, energizes hardware, or submits fabrication/part orders.
 

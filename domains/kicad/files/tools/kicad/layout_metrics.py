@@ -271,6 +271,12 @@ def measure(board, nets=(), pairs=(), decoupling=(), loops=(), ground=None):
             raise ValueError(f'no net {net!r}' + (f'; did you mean {", ".join(close)}?' if close else ''))
     is_ground = (lambda n: n in ground) if ground else (lambda n: 'GND' in n.upper())
     report = {'file_version': board.version, 'copper_layers': board.copper,
+              'geometric_proxies': {
+                  'outline': 'Edge.Cuts bounding box, not the board polygon area',
+                  'courtyards': 'Footprint courtyard bounding box, not occupied area',
+                  'footprints_outside_outline': 'Footprint origins outside the outline bounding box only',
+                  'over_reference_plane': ('Sampled track overlap with filled copper of another net on an '
+                                           'adjacent layer, not return-path continuity or signal integrity')},
               'outline': extent(board.outline),
               'courtyards': extent([p for fp in board.footprints for p in fp['courtyard']])}
     if board.outline:
@@ -321,18 +327,20 @@ def summary(name, r):
     lines = [f'Board: {name} (file version {r["file_version"]}), copper: {", ".join(r["copper_layers"])}']
     for key, label in (('outline', 'Outline'), ('courtyards', 'Courtyards')):
         e = r[key]
-        lines.append(f'{label}: ' + (f'{mm(e["width_mm"])} x {mm(e["height_mm"])} mm, bounding box {mm(e["area_mm2"])} mm2'
+        lines.append(f'{label}: ' + (f'{mm(e["width_mm"])} x {mm(e["height_mm"])} mm, bounding-box proxy {mm(e["area_mm2"])} mm2'
                                      if e else 'none found'))
     if r.get('footprints_outside_outline'):
-        lines.append('Footprints outside the outline: ' + ', '.join(r['footprints_outside_outline']))
+        lines.append('Footprint origins outside outline bounding-box proxy: ' + ', '.join(r['footprints_outside_outline']))
     t = r['track_length_mm']
     lines.append(f'Tracks: {mm(t["total"])} mm (' + ', '.join(f'{k} {mm(v)}' for k, v in t['by_layer'].items())
                  + f'); vias: {r["vias"]}')
     if r['unfilled_zones']:
         lines.append(f'Warning: {r["unfilled_zones"]} zone(s) unfilled; refill zones and save for reference-plane coverage')
     for net, m in r['nets'].items():
-        cover = 'no tracks' if m['over_reference_plane'] is None else f'{m["over_reference_plane"]:.0%} over a reference plane'
+        cover = 'no tracks' if m['over_reference_plane'] is None else f'{m["over_reference_plane"]:.0%} adjacent filled-copper overlap (geometric proxy)'
         lines.append(f'Net {net}: {mm(m["length_mm"])} mm, {m["vias"]} vias, layers {", ".join(m["layers"]) or "none"}, {cover}')
+    if r['nets']:
+        lines.append('Plane overlap does not establish return-path continuity or signal integrity.')
     for p in r['pairs']:
         lines.append(f'Pair {" / ".join(p["nets"])}: skew {mm(p["skew_mm"])} mm')
     for d in r['decoupling']:

@@ -15,4 +15,4 @@ description: >-
 4. Avoid fragile topological naming references in PartDesign features; recompute and save native `.FCStd` files.
 
 ## Verification
-- Run `flatpak run --command=FreeCADCmd org.freecad.FreeCAD tools/freecad/inspect_model.py` (or local `FreeCADCmd`) to verify valid solids, non-zero volume, and bounding envelope against PCB clearances.
+- Run `python3 tools/freecad/inspect_model.py models/ENCLOSURE.FCStd --final-feature Body`. Replace the model path and internal feature name. The inspector can launch native FreeCADCmd or its Flatpak. Verify shape validity, expected solid count and positive volume, then compare the envelope with measured PCB clearances. Build-volume fit alone does not prove printability or strength.

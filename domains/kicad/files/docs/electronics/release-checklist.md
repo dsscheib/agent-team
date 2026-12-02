@@ -1,6 +1,7 @@
 # Fabrication release checklist (manual approval required)
 
 - [ ] Requirements and revision are frozen
+- [ ] `python3 tools/kicad/verify.py --project . --require-complete` passed and both reports are fresh
 - [ ] ERC report reviewed; every exception documented
 - [ ] DRC including schematic parity reviewed; every exception documented
 - [ ] All symbols and footprints checked against authoritative datasheets

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare bounding boxes from an inspect_model.py report with a printer's nominal build volume.
 
-Checks axis-aligned dimensions only: not placement, brim, skirt, supports or printer offsets.
+Checks axis-aligned dimensions only: not placement, brim, skirt, supports, printability or strength.
 Pass the printer's nominal build volume with --volume X Y Z (in mm).
 """
 import argparse
@@ -36,6 +36,7 @@ def main(argv=None):
               f"{'possible' if rotated else 'too large'} | current orientation: {'fits' if as_is else 'does not fit'}")
         if not rotated:
             worst = 2
+    print('Envelope fit does not prove printability or mechanical strength.')
     return worst
 
 

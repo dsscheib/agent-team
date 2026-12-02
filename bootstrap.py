@@ -3,7 +3,10 @@
 import argparse
 import json
 import sys
+import tomllib
 from pathlib import Path
+
+from installer import Plan, Project
 
 ROOT = Path(__file__).resolve().parent
 
@@ -64,8 +67,9 @@ KINDS = {
 }
 SCOPE = {
     'reviewer': 'You are a review-only specialist. Do not edit project files or run commands that change state.',
-    'inspector': ('You may run commands to inspect, test and measure, but do not edit project files. '
-                  'Keep any temporary output outside the repository or in disposable locations.'),
+    'inspector': ('You may run commands to inspect, test and measure. Do not edit tracked source or design files. '
+                  'Put verification output in `reports/` if Git ignores that directory. Otherwise use an '
+                  'explicitly writable report or temporary location.'),
 }
 DEFAULT_SCOPE = 'Work only within your delegated scope and coordinate changes with the parent agent.'
 
@@ -89,12 +93,10 @@ Describe the purpose, audience, and key workflows of this repository.
 ## Test commands
 - TODO: Add build, lint, unit and integration commands.'''
 
-DELEGATION_SECTION = '''## Agent delegation
-- Work directly on narrow single-track tasks (1-3 files, docs, or trivial edits) instead of paying subagent bootstrap overhead. Delegate such a task anyway when the matching specialist runs on a cheaper model than this session's top-tier model (such as Fable, GPT-6.2 Astra or Gemini 4 Carbon; on Antigravity, `.agents/agents/*.md` roles use `model: inherit`, so delegating from a one-model session saves nothing, while `/swarm` and `/run-workflow` workers can run a cheaper model), or when this session's context is already large, since every turn here re-reads it. Delegate when work benefits from parallel tracks, context isolation (noisy tests, builds, verification tools, or wide research), disjoint file ownership, or an independent read-only review. The parent retains integration responsibility.
-- Bound every subagent prompt to explicit file paths, diffs, or line ranges, instruct workers not to scan unrelated history or logs, and request concise distilled summaries rather than raw tool dumps.
-- Avoid concurrent changes to overlapping files.
-- Pass explicit file paths or diffs when delegating to read-only reviewers (Antigravity CLI reviewers have `read_file` for repository inspection, without local search or shell tools).
-- Review the result of each delegated task before accepting it.'''
+DELEGATION_SECTION = """## Agent delegation
+- Work directly on narrow tasks. Delegate for independent evidence, noisy investigation, or disjoint ownership. Give each worker explicit paths and a bounded deliverable. The parent reviews and integrates the results.
+- Use domain skills for reusable procedures. Start specialists at their configured defaults.
+- Escalate after a specialist asks for help or still falls short after specific feedback. Read only your client's notes in `docs/agent-team/escalation-<tool>.md`. Use one available override at a time with the listed model and explicit effort where supported. Stop when no higher step is listed, and ask the user when a client or model switch is needed."""
 
 STARTER_AGENTS_MD = f'{SOFTWARE_STARTER_HEAD}\n\n{DELEGATION_SECTION}\n'
 
@@ -106,6 +108,8 @@ def caps(role):
         raise ValueError(f'Role {role!r} has unknown kind {kind!r}; expected one of {", ".join(KINDS)}')
     if info['domain'] not in DOMAIN_DIRS:
         raise ValueError(f'Role {role!r} has unknown domain {info["domain"]!r}')
+    if info.get('claude_effort') not in EFFORTS:
+        raise ValueError(f'Role {role!r} claude_effort must be one of {", ".join(EFFORTS)}')
     rule = info.get('escalation')
     if rule is not None:
         has_model = any(rule.get(f'{platform}_model') for platform in ESCALATION_PLATFORMS)
@@ -142,7 +146,7 @@ COPILOT_POLICIES = ('required', 'preferred')
 
 
 def copilot_required(role):
-    """True when the role pins a Copilot model that the dispatch may not replace."""
+    """True when the role authors a required Copilot model policy."""
     info = ROLES[role]
     policy = info.get('copilot_model_policy', 'required')
     if policy not in COPILOT_POLICIES:
@@ -159,39 +163,50 @@ def yaml_string(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def body(role):
+def body(role, platform=None):
     record = ROLES[role]
     scope = SCOPE.get(record['kind'], DEFAULT_SCOPE)
+    trigger = (record.get('escalation') or {}).get('when')
+    trigger_note = f'\nA typical reason to flag escalation: {trigger}.\n' if trigger else ''
+    routing = (f'\nFor client-specific escalation steps, the parent can read `{ESCALATION_DOC.format(platform)}` '
+               'if installed. If the notes are absent, report the need and reasoning to the parent directly.\n' if platform else '')
     return (f'You are the {record["title"]} specialist.\n\n'
             f'Core responsibilities: {DETAILS[role]}\n\n'
-            f'{scope}\n\n{PRACTICES[record["domain"]]}\n')
+            f'{scope}\n\n{PRACTICES[record["domain"]]}\n' + trigger_note + routing)
 
 
-def frontmatter(role, lines):
+def frontmatter(role, lines, platform):
     head = [f'name: {yaml_string(role)}', f'description: {yaml_string(ROLES[role]["description"])}']
-    return '---\n' + '\n'.join(head + lines) + '\n---\n\n' + body(role)
+    return '---\n' + '\n'.join(head + lines) + '\n---\n\n' + body(role, platform)
 
 
 def codex_agent(role):
     # Codex discovers standalone .codex/agents/*.toml files; name, description and developer_instructions
-    # are required. sandbox_mode in an agent file does not override the parent session, and there is no
-    # per-agent edit restriction, so reviewers only lose the shell; the no-edit limit is in their instructions.
+    # are required. Shell availability is not a filesystem sandbox. Review intent is in the role body;
+    # parent permissions and other enabled tools determine what can actually write.
     r = ROLES[role]
     pieces = [f'name = {toml_string(role)}', f'description = {toml_string(r["description"])}']
     if r['codex_model']:
         pieces.append(f'model = {toml_string(r["codex_model"])}')
     if r['codex_effort']:
         pieces.append(f'model_reasoning_effort = {toml_string(r["codex_effort"])}')
-    pieces.append(f'developer_instructions = {toml_string(body(role))}')
+    pieces.append(f'developer_instructions = {toml_string(body(role, "codex"))}')
     if not caps(role)['run']:
         pieces += ['', '[features]', 'shell_tool = false']
     return '\n'.join(pieces) + '\n'
 
 
 def claude_agent(role):
+    # Author effort explicitly rather than depending on model or client defaults.
+    # A tools allowlist needs Skill to let the role load native project skills.
     c = caps(role)
-    tools = ['Read', 'Grep', 'Glob'] + (['Edit', 'Write'] if c['edit'] else []) + (['Bash'] if c['run'] else [])
-    return frontmatter(role, [f'model: {ROLES[role]["claude_model"]}', f'tools: {", ".join(tools)}'])
+    tools = (['Read', 'Grep', 'Glob', 'Skill']
+             + (['WebSearch', 'WebFetch'] if role in WEB_RESEARCH_ROLES else [])
+             + (['Edit', 'Write'] if c['edit'] else [])
+             + (['Bash'] if c['run'] else []))
+    r = ROLES[role]
+    return frontmatter(role, [f'model: {r["claude_model"]}', f'effort: {r["claude_effort"]}',
+                              f'tools: {", ".join(tools)}'], 'claude')
 
 
 def copilot_agent(role):
@@ -201,18 +216,17 @@ def copilot_agent(role):
     lines = []
     model = ROLES[role]['copilot_model']
     if model:
-        # Copilot CLI 1.0.114 reads model-policy (it ignores modelPolicy and a models list). required ignores a
-        # per-call model override; preferred accepts one. Under either policy an unavailable model falls back
-        # to the session model with a warning.
+        # Retain the single-model, kebab-case renderer pending version-specific runtime evidence.
+        # This is authored intent, not a guarantee against overrides or fallback.
         policy = 'required' if copilot_required(role) else 'preferred'
         lines += [f'model: {model}', f'model-policy: {policy}']
     lines += [f'tools: {json.dumps(tools)}', 'strict-tools-list: true', 'include-custom-instructions: true']
-    return frontmatter(role, lines)
+    return frontmatter(role, lines, 'copilot')
 
 
-# Research-oriented roles that benefit from Antigravity's read-only search_web tool
-# (datasheets, EDA models, fab rules, material specs, standards, and security advisories).
-ANTIGRAVITY_WEB_ROLES = frozenset({
+# Research-oriented roles that get read-only web access: Antigravity's search_web and Claude's WebSearch and
+# WebFetch (datasheets, EDA models, fab rules, material specs, standards, and security advisories).
+WEB_RESEARCH_ROLES = frozenset({
     'security', 'auditor-advisor',
     'component-engineer', 'circuit-designer', 'electrical-verifier', 'pcb-manufacturing',
     'power-electronics', 'signal-integrity', 'hardware-auditor',
@@ -225,16 +239,15 @@ def antigravity_agent(role):
     # send_message and manage_task are injected implicitly by Antigravity CLI.
     c = caps(role)
     tools = (['read_file']
-             + (['search_web'] if role in ANTIGRAVITY_WEB_ROLES else [])
+             + (['search_web'] if role in WEB_RESEARCH_ROLES else [])
              + (['write_file', 'edit_file'] if c['edit'] else [])
              + (['run_command'] if c['run'] else []))
     exec_policy = 'sandbox' if c['run'] else 'off'
-    # Expose read-only reviewers as main agents for direct `agy --agent <role> --model <id>` frontier audits
-    # without cluttering `/agents` with all roles; run_workflow accepts mainAgent: false roles cleanly.
+    # Expose reviewers in the standalone selector and leave other profiles available for named delegation.
     main_agent = 'true' if ROLES[role]['kind'] == 'reviewer' else 'false'
     lines = [f'model: {ROLES[role]["antigravity_model"]}', f'mainAgent: {main_agent}', 'subagent: true',
              f'commandExecutionPolicy: {exec_policy}', 'tools:'] + [f'  - {t}' for t in tools]
-    return frontmatter(role, lines)
+    return frontmatter(role, lines, 'antigravity')
 
 
 GENERATORS = {
@@ -265,47 +278,75 @@ def kits(roles):
 DOMAIN_NAMES = {'software': 'Software', 'kicad': 'KiCad', 'freecad': 'FreeCAD'}
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
-# Tool-neutral escalation policy for AGENTS.md. Each tool's settings and mechanics live in its own
-# routed file (ESCALATION_DOC), so an agent reads only its own tool's details, and only when escalating.
+# Platform mechanics are routed out of the always-loaded AGENTS.md.
 ESCALATION_DOC = 'docs/agent-team/escalation-{}.md'
-ESCALATION_POLICY = '''Specialists start at their configured or inherited model and effort; never escalate up front. Escalate a role listed below only when its specialist reports that the task needs escalation, or its result still fails review after one round of specific feedback. Escalate one step at a time: re-delegate at step 1 (mid-tier where the tool has one), and use step 2 only if step 1 also reports that it needs escalation or fails review. If the last step still falls short, or the role has no row, report it to the user. The "Escalate when" column describes the work that usually justifies escalation; it is not by itself a reason to escalate.
-
-Before escalating, read the settings and mechanics for the tool you are running in: `docs/agent-team/escalation-<tool>.md`, where `<tool>` is `claude`, `codex`, `copilot` or `antigravity`. If your tool has no such file, report the need to the user instead. When escalation is warranted, re-delegate at the next step rather than accepting a reduced-confidence result.'''
 
 TOOL_TITLES = {'codex': 'Codex', 'claude': 'Claude Code', 'copilot': 'Copilot CLI', 'antigravity': 'Antigravity'}
 TOOL_NOTES = {
-    'claude': "Set the subagent's `model` and `effort` to the listed values; they override the agent file. This is an explicit instruction to run that subagent at the listed effort.",
-    'codex': 'Pass the listed values as the model and reasoning effort overrides when spawning the agent.',
-    'copilot': 'Copilot CLI uses `model` and `reasoning_effort` on the `task` call. For "Agent model," pass only `reasoning_effort` and let the profile resolve the model. Select an explicit session model first: under Auto, every subagent runs on the session model, ignoring both overrides and the agent\'s own model, including a required one. Copilot does not report an unavailable override; the task silently runs on the session model. The same applies to an agent\'s preferred model such as `mai-code-2`, and a model override on the call replaces it. Before relying on a GPT-6.2 row, confirm the account offers that model; if it does not, use `claude-sonnet-5.5` at the listed effort for roles without a required model.',
+    'claude': (
+        "When escalation is warranted, set the subagent's `model` and `effort` to the listed values if the "
+        "client exposes them. Verify the resolved model and report any effort you cannot observe. Use native "
+        "`.claude/skills` copies. Static reviewers do not get Bash. If the client omits Grep or Glob, pass "
+        "explicit paths rather than adding shell access."),
+    'codex': (
+        'Start a general primary session on GPT-6.2 Sol Medium. Use Sol High for substantial implementation, '
+        'failure-mode test design, and engineering verification. Terra fits visual and routine writing work. '
+        'Use Astra for consequential audits and difficult tradeoffs. Project profiles do not change primary settings.\n\n'
+        'Do not count an accepted spawn override as effective. In Codex CLI 0.172.0 the named profile '
+        'kept its authored model despite a per-call override. Both calls used the same effort, so the test '
+        'did not establish effort precedence. Use a fresh trusted disposable '
+        'project with a copy of the role profile that authors the escalation settings, or ask the user to '
+        'switch to a client that can verify the override. Keep the role instructions, tool restrictions, '
+        'and session permissions when changing just the model or effort.\n\n'
+        'Static reviewers have `shell_tool = false` and instructions not to edit. That does not block all writes '
+        'from inherited permissions or other enabled tools. For strict no-write work start a separate read-only '
+        'Codex session and disable external tools with write access. Give command-running inspectors a disposable '
+        'checkout or an explicitly writable report location.'),
+    'copilot': (
+        'Select GPT-6.2 Sol explicitly as the GPT primary default. Start specialists at their profile or inherited '
+        'defaults. MAI remains the fast default where authored, pending comparison. The six sensitive roles author '
+        'GPT-6.2 Astra with `model-policy: required`; call it locked only when the current CLI proves it on dispatch.\n\n'
+        'Where supported, send `model` and `reasoning_effort` on the `task` call. For "Agent model" send effort '
+        'only. If GPT-6.2 is unavailable for an unlocked role, explicitly request `claude-sonnet-5.5` at the '
+        'listed supported effort. Opus 5.5 is reserved for authored higher steps. If the client does not honor '
+        'overrides or is on Auto, ask the user to switch to an explicit compatible session model or client as '
+        'needed. Do not silently accept a fallback on a sensitive audit. Verify policy, fallback, and effort '
+        'in your CLI version before relying on them.'),
     'antigravity': '\n'.join([
         '- **Session model inheritance & Orchestrator:** Antigravity `.agents/agents/*.md` subagents inherit the '
         'session model (`model: inherit`); custom `.md` files accept only tiers (`flash_lite` -> `gemini-3.5-flash-lite`, '
         '`flash` -> `gemini-4-hydrogen-tiered-high`, `pro` -> `gemini-4-hydrogen-tiered-xhigh` on agy 1.5.21), and '
-        '`invoke_subagent` `Model` does not override `model: inherit`. For everyday work on Google AI Pro/Ultra, '
+        '`invoke_subagent` `Model` accepts tiers, not exact model IDs. Verify current model availability in '
+        '`/model` before relying on version-stamped examples below. For everyday work on Google AI Pro/Ultra, '
         'configure `Orchestrator` in `/model` with a frontier `Planner` (`Gemini 4 Neon`, `Gemini 4 Carbon`, or '
         '`Claude Opus 5.5`), a fast `Executor` (`Gemini 4 Hydrogen`, `Gemini 4 Neon`, or `Claude Sonnet 5.5`), and '
-        'per-role `Effort` (default `high`). Under `Orchestrator`, `model: inherit` subagents inherit the `Executor` '
-        'model (not the `Planner`), fitting routine implementers and testers while Orchestrator handles plan/re-plan '
-        'self-correction.',
+        'per-role `Effort`. Check the child transcript to verify what the Orchestrator selected. Do not rely on '
+        'a per-call model change for a named inherited role unless your client verifies that change.',
         '- **Escalation options (recommend to the user):** Agents cannot switch `/model` or start `/swarm` on their own '
         '(1.5.13+). Recommend one of these when escalation is needed: (1) switch `/model` (allowed mid-turn for the next '
         'message in 1.5.17+) to `Gemini 4 Neon` (High/XHigh), `Gemini 4 Carbon` (High), or `Claude Opus 5.5` (High) and '
         're-delegate; (2) run a standalone frontier review via `agy --agent <reviewer> --model <frontier-id>` (all '
-        'read-only `reviewer` roles set `mainAgent: true`); (3) run `/boost` for hard single-track bugs, algorithms, or '
+        'read-only `reviewer` roles set `mainAgent: true`); give the standalone reviewer exact file, diff or report paths. '
+        '(3) run `/boost` for hard single-track bugs, algorithms, or '
         'race conditions; or (4) start `/swarm` (not `/teamwork`) naming per-worker models (e.g., `gemini-4-hydrogen-high` '
         'or `gemini-pro-orchestrator-neon` for implementers alongside `gemini-4-neon-high`, `gemini-4-neon-xhigh`, '
         '`gemini-4-carbon-high`, or `claude-opus-5-5-high` for verifiers) for parallel tracks or cross-model '
-        'verification (reserve `/teamwork` for multi-milestone projects in `~/teamwork_projects/`).',
+        'verification. Swarm workers are briefed by prompt. Do not assume they inherit a project role’s tool allowlist. '
+        'Reserve `/teamwork` for multi-milestone projects in `~/teamwork_projects/`.',
         '- **Workflows & autonomous execution:** Use `workspace: "share"` (or `"branch"`) on `invoke_subagent` / '
         '`run_workflow` for parallel implementers (includes uncommitted changes in 1.5.5+), `/run-workflow` for '
-        'repeatable fan-out audits or reviewer->fixer->reviewer loops (`mainAgent: false` roles work), and `/plan` '
+        'repeatable fan-out audits or reviewer->fixer->reviewer loops. Do not rely on an interactive approval inside '
+        'a workflow; arrange permitted tools ahead of time. Use `/plan` '
         'followed by `/goal` for long-running verified objectives.',
         '- **CLI reviewer scope & sandbox rules:** Pass explicit file paths or diffs to read-only CLI reviewers '
         '(`commandExecutionPolicy: off`, no local search or shell tools; research roles also receive `search_web`). '
-        'Sandboxed commands hide `~/.config` except `git` and `go` and block outbound network by default (1.5.10+); '
-        'for KiCad (`check_availability.py` reading `~/.config/distributor-api`, `kicad-cli`) and FreeCAD Flatpak, '
-        'use `auto` mode where available or `accept-edits` + `proceed-in-sandbox` with scoped `permissions.allow` '
-        'rules in `~/.gemini/antigravity-cli/settings.json`.',
+        'Tool allowlists are not filesystem isolation. On the Linux sandbox in agy 1.5.21, the KiCad Python '
+        'venv, user libraries and Flatpak installation under `~/.local/share`, and `/run/user`, can be hidden. '
+        'The sandbox also restricts `~/.config` and network access. A missing dependency there is not proof '
+        'it is absent on the host. If a check needs those resources, ask the user to run the exact command in a '
+        'host shell, or use a narrowly approved outer command where supported (for example '
+        '`python3 tools/freecad/inspect_model.py`, not a blanket Python or Flatpak allowance). '
+        'Do not change sandbox defaults or allow live IPC edits without a verified board path.',
     ]),
 }
 
@@ -315,12 +356,8 @@ def used_domains(roles):
     return [d for d in DOMAIN_DIRS if d in used]
 
 
-def escalation_rules(domain):
-    return [(role, rule) for role in domain_roles(domain) if (rule := ROLES[role].get('escalation'))]
-
-
 def escalation_setting(rule, platform):
-    """One tool's escalation cell: `step 1` → `step 2`, a single step, or Default."""
+    """Return the authored sequence or an explicit reason the caller cannot override."""
     model = rule.get(f'{platform}_model')
     effort = rule.get(f'{platform}_effort')
     mid = rule.get('mid') or {}
@@ -330,99 +367,81 @@ def escalation_setting(rule, platform):
         return f'`{model}`, {effort}'
     if platform == 'copilot' and effort:
         return f'Agent model, {effort}'
-    return 'Default'
-
-
-def escalation_section(domain):
-    """Tool-neutral escalation rules for every role of a domain, the same whichever roles are installed."""
-    rows = [f'| `{role}` | {rule["when"]} |' for role, rule in escalation_rules(domain)]
-    if not rows:
-        return ''
-    return '\n'.join([f'## Model escalation: {DOMAIN_NAMES[domain]} roles', '', ESCALATION_POLICY, '',
-                      '| Role | Escalate when |', '|---|---|'] + rows)
+    if platform == 'antigravity':
+        return 'User action required (see the client options above)'
+    return 'No higher step authored'
 
 
 def escalation_doc_header(platform):
-    title = TOOL_TITLES[platform]
-    steps = ('' if platform == 'antigravity' else
-             ' In the tables below, `A → B` means step 1 `A`, then step 2 `B`; one setting means one step. '
-             '"Default" means the role\'s default is already suited, so it does not escalate in this tool; '
-             'a role not installed in this project does not apply.')
-    return (f'# Model escalation: {title}\n\n'
-            f'How to apply the "Model escalation" rules in `AGENTS.md` when you run in {title}. Those rules decide '
-            f'when to escalate; this file gives the settings.{steps}\n\n{TOOL_NOTES[platform]}\n')
+    rule = ('Ask the user to choose a supported escalation option below.' if platform == 'antigravity' else
+            'An arrow means try the first override before the second. If the final step falls short, report it.')
+    return (f'# Model escalation: {TOOL_TITLES[platform]}\n\n'
+            f'Use after a specialist requests escalation or a result still falls short after feedback. {rule}\n\n'
+            f'{TOOL_NOTES[platform]}\n')
 
 
-def escalation_doc_table(domain, platform):
-    rows = [f'| `{role}` | {escalation_setting(rule, platform)} |' for role, rule in escalation_rules(domain)]
-    if platform == 'antigravity' or not rows:
-        return ''
-    title = TOOL_TITLES[platform]
-    return '\n'.join([f'## {DOMAIN_NAMES[domain]} roles', '', f'| Role | {title} |', '|---|---|'] + rows) + '\n'
+def role_note(role, platform):
+    info = ROLES[role]
+    rule = info.get('escalation') or {}
+    model = info[f'{platform}_model']
+    default = f'`{model}`' if model else 'Session model'
+    if effort := info.get(f'{platform}_effort'):
+        default += f', {effort}'
+    if platform == 'copilot' and model:
+        default += ' (required policy)' if copilot_required(role) else ' (preferred policy)'
+    step = escalation_setting(rule, platform)
+    trigger = f'\n- Typical trigger: {rule["when"]}' if rule.get('when') and step != 'No higher step authored' else ''
+    if platform == 'antigravity':
+        dispatch = 'Standalone reviewer or subagent' if info['kind'] == 'reviewer' else 'Named subagent'
+        return f'## `{role}`\n\n- Dispatch: {dispatch}{trigger}\n'
+    return f'## `{role}`\n\n- Default: {default}\n- Escalation: {step}{trigger}\n'
+
+
+def block(key, content):
+    return key, content.splitlines()[0], content, ()
 
 
 def escalation_doc_blocks(roles, platform):
-    """[(marker line, block)] for one tool's escalation file: its header, then a table per used domain."""
-    if not any(escalation_rules(d) for d in used_domains(roles)):
-        return []
-    blocks = [(f'# Model escalation: {TOOL_TITLES[platform]}', escalation_doc_header(platform))]
-    for domain in used_domains(roles):
-        if table := escalation_doc_table(domain, platform):
-            blocks.append((f'## {DOMAIN_NAMES[domain]} roles', table))
-    return blocks
+    return [block('header', escalation_doc_header(platform))] + [
+        block(f'role-{role}', role_note(role, platform)) for role in roles]
 
 
 def context_sections(roles):
-    """Sections of AGENTS.md beyond the starter: domain kits, then model escalation rules."""
-    kit_sections = [_read(DOMAIN_DIRS[d] / 'AGENTS.md').strip() for d in kits(roles)]
-    return kit_sections + [s for s in map(escalation_section, used_domains(roles)) if s]
+    return [_read(DOMAIN_DIRS[d] / 'AGENTS.md').strip() for d in kits(roles)]
+
+
+def agents_prefix(roles):
+    return (SOFTWARE_STARTER_HEAD if 'software' in used_domains(roles) else '# Project instructions') + '\n'
 
 
 def agents_md(roles):
-    head = (STARTER_AGENTS_MD.strip() if 'software' in used_domains(roles)
-            else f'# Project instructions\n\n{DELEGATION_SECTION}')
-    return '\n\n'.join([head] + context_sections(roles)) + '\n'
+    return '\n'.join([agents_prefix(roles), DELEGATION_SECTION + '\n']
+                     + [s + '\n' for s in context_sections(roles)])
 
 
-# Claude Code reads CLAUDE.md, not AGENTS.md; this import gives it the same project instructions.
+# Claude Code reads CLAUDE.md, not AGENTS.md. Ignore patterns are tracked separately.
 CLAUDE_MD = '@AGENTS.md\n'
+REPORT_PATTERN = ('reports', 'reports/', 'reports/\n', ('/reports/', 'reports', '/reports'))
+KICAD_PATTERNS = tuple((key, pattern, pattern + '\n', ()) for key, pattern in (
+    ('kicad-user', '*.kicad_prl'), ('kicad-lock', '*.lck'), ('kicad-cache', 'fp-info-cache'),
+    ('kicad-backups', '*-backups/')))
+GITIGNORE_BLOCK = ''.join(content for _, _, content, _ in (REPORT_PATTERN,) + KICAD_PATTERNS)
 
 
-# Generated output of the domain helper tools; kept out of git so check runs leave the tree clean.
-GITIGNORE_BLOCK = ('# Generated reports from the KiCad/FreeCAD helper tools (regenerated on each run)\nreports/\n'
-                   '# KiCad per-user and cache files, written by kicad-cli and the editors\n'
-                   '*.kicad_prl\n*.lck\nfp-info-cache\n*-backups/\n')
-
-
-def appendable_blocks(roles, context, tools=False, platforms=()):
-    """Blocks that may be appended to an existing file: {path: [(marker line, block)]}.
-
-    A block is appended only when its marker line is absent, so reruns change nothing.
-    """
+def appendable_blocks(roles, context, tools=False, platforms=(), installed=None):
     blocks = {}
     if context:
-        blocks[Path('AGENTS.md')] = ([('## Agent delegation', DELEGATION_SECTION + '\n')]
-                                     + [(s.splitlines()[0].strip(), s + '\n') for s in context_sections(roles)])
+        blocks[Path('AGENTS.md')] = [block('delegation', DELEGATION_SECTION + '\n')] + [
+            block(domain, text + '\n') for domain, text in zip(kits(roles), context_sections(roles))]
         if 'claude' in platforms:
-            blocks[Path('CLAUDE.md')] = [('@AGENTS.md', CLAUDE_MD)]
+            blocks[Path('CLAUDE.md')] = [('agents-import', '@AGENTS.md', CLAUDE_MD, ('@./AGENTS.md',))]
         for platform in platforms:
-            if doc := escalation_doc_blocks(roles, platform):
-                blocks[Path(ESCALATION_DOC.format(platform))] = doc
+            relevant = installed[platform] if installed is not None else roles
+            if relevant:
+                blocks[Path(ESCALATION_DOC.format(platform))] = escalation_doc_blocks(relevant, platform)
     if tools and kits(roles):
-        blocks[Path('.gitignore')] = [('reports/', GITIGNORE_BLOCK)]
+        blocks[Path('.gitignore')] = (REPORT_PATTERN,) + (KICAD_PATTERNS if 'kicad' in kits(roles) else ())
     return blocks
-
-
-# Other spellings of a marker line that already do its job.
-MARKER_ALIASES = {'reports/': {'/reports/', 'reports', '/reports'}, '@AGENTS.md': {'@./AGENTS.md'}}
-
-
-def missing_blocks(existing, blocks):
-    present = {line.strip() for line in existing.splitlines()}
-    for marker, aliases in MARKER_ALIASES.items():
-        if present & aliases:
-            present.add(marker)
-    return [block for marker, block in blocks if marker not in present]
 
 
 def selected_skills(roles):
@@ -440,22 +459,25 @@ def planned_files(platforms, roles, context, tools=False, skills=False):
         for role in roles:
             files[path_for(role)] = render(role)
     if context:
-        files[Path('AGENTS.md')] = agents_md(roles)
-        if 'claude' in platforms:
-            files[Path('CLAUDE.md')] = CLAUDE_MD
-        for platform in platforms:
-            if doc := escalation_doc_blocks(roles, platform):
-                files[Path(ESCALATION_DOC.format(platform))] = '\n'.join(block for _, block in doc)
+        for rel, blocks in appendable_blocks(roles, context, tools, platforms).items():
+            if rel != Path('.gitignore'):
+                files[rel] = agents_md(roles) if rel == Path('AGENTS.md') else '\n'.join(
+                    content for _, _, content, _ in blocks)
     if tools:
         for domain in kits(roles):
             base = DOMAIN_DIRS[domain] / 'files'
             for src in sorted(f for f in base.rglob('*') if f.is_file() and '__pycache__' not in f.parts):
                 files[src.relative_to(base)] = _read(src)
         if kits(roles):
-            files[Path('.gitignore')] = GITIGNORE_BLOCK
+            files[Path('.gitignore')] = ''.join(content for _, _, content, _ in
+                                               appendable_blocks(roles, False, tools)[Path('.gitignore')])
     if skills:
+        # Antigravity, Codex and Copilot CLI read .agents/skills/; Claude Code reads only .claude/skills/.
+        roots = ([Path('.agents/skills')] if any(p != 'claude' for p in platforms) else []) + (
+            [Path('.claude/skills')] if 'claude' in platforms else [])
         for name, src in selected_skills(roles):
-            files[Path('.agents/skills') / name / 'SKILL.md'] = _read(src)
+            for root in roots:
+                files[root / name / 'SKILL.md'] = _read(src)
     return files
 
 
@@ -502,8 +524,8 @@ def parse_antigravity_frontmatter(text):
     block_key = None
     for line in lines[1:]:
         stripped = line.strip()
-        if stripped == '---':
-            break
+        if line.rstrip() == '---':
+            return data
         if block_key and (not stripped or line.startswith((' ', '\t'))):
             if stripped:
                 data[block_key] = f'{data[block_key]} {stripped}'.strip() if data[block_key] else stripped
@@ -533,7 +555,7 @@ def parse_antigravity_frontmatter(text):
             list_key = key
         else:
             data[key] = _unquote(raw)
-    return data
+    return {}
 
 
 # Implementer roles whose domain checklist can be folded into --with-skills (.agents/skills/) instead of a
@@ -548,42 +570,143 @@ SKILL_EQUIVALENTS = {
 }
 
 
-def audit_team(project):
-    """Read-only report of installed roles, domain skills, and identical-capability overlaps."""
-    scanners = (
-        ('antigravity', project / '.agents/agents', '*.md', lambda f: f.stem),
-        ('claude', project / '.claude/agents', '*.md', lambda f: f.stem),
-        ('codex', project / '.codex/agents', '*.toml', lambda f: f.stem),
-        ('copilot', project / '.github/agents', '*.agent.md', lambda f: f.name.removesuffix('.agent.md')),
-    )
-    print(f'Team Audit: {project}')
-    agy_files = {}
-    installed_roles = set()
-    for platform, folder, pattern, name_fn in scanners:
-        found = (dict(sorted((name_fn(f), f) for f in folder.glob(pattern) if f.is_file()))
-                 if folder.is_dir() else {})
-        if platform == 'antigravity':
-            agy_files = found
-        installed_roles.update(found)
-        custom = [r for r in found if r not in ROLES]
-        label = ', '.join(found) if found else 'none'
-        suffix = f' (custom: {", ".join(custom)})' if custom else ''
-        print(f'  {platform:11} ({len(found):2d}): {label}{suffix}')
+PROFILE_SUFFIX = {'antigravity': '.md', 'claude': '.md', 'codex': '.toml', 'copilot': '.agent.md'}
+# Observed in the Antigravity CLI 1.5.21 subagent selector, not an exhaustive list for other builds.
+AGY_1_5_21_BUILTINS = frozenset({'self', 'research', 'image-generator', 'browser', 'deepagent', 'review-agent'})
 
-    skills_root = project / '.agents/skills'
-    skills = (sorted(p.parent.name for p in skills_root.glob('*/SKILL.md') if p.is_file())
-              if skills_root.is_dir() else [])
-    print(f'  skills      ({len(skills):2d}): {", ".join(skills) if skills else "none"}')
+
+def codex_profile(content):
+    data = tomllib.loads(content)
+    for field in ('name', 'description', 'developer_instructions'):
+        if not isinstance(data.get(field), str) or not data[field].strip():
+            raise ValueError(f'missing or invalid {field}')
+    for field in ('model', 'model_reasoning_effort'):
+        if field in data and (not isinstance(data[field], str) or not data[field].strip()):
+            raise ValueError(f'invalid {field}')
+    features = data.get('features', {})
+    if not isinstance(features, dict) or ('shell_tool' in features and type(features['shell_tool']) is not bool):
+        raise ValueError('invalid features or features.shell_tool')
+    return data
+
+
+def profile_files(project, platform, *, audit=False):
+    folder = GENERATORS[platform][0]('sample').parent
+    suffix = PROFILE_SUFFIX[platform]
+    profiles = {}
+    try:
+        filenames = project.names(folder)
+    except (OSError, ValueError) as ex:
+        if not audit:
+            raise
+        print(f'  INVALID {folder}: {ex}')
+        return profiles
+    for filename in filenames:
+        if not filename.endswith(suffix):
+            continue
+        rel = folder / filename
+        expected_name = filename.removesuffix(suffix)
+        try:
+            snapshot = project.read(rel)
+            if snapshot is None:
+                raise ValueError('file disappeared')
+            data = (codex_profile(snapshot.content) if platform == 'codex'
+                    else parse_antigravity_frontmatter(snapshot.content))
+            name = data.get('name')
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError('missing or invalid name')
+        except (OSError, ValueError) as ex:
+            if audit:
+                print(f'  INVALID {rel}: {ex}')
+            profiles[rel] = None, {}
+            continue
+        profiles[rel] = name, data
+        if audit:
+            if name != expected_name:
+                print(f'  FILENAME MISMATCH {rel}: declares {name!r}')
+            if platform == 'antigravity' and name in AGY_1_5_21_BUILTINS:
+                print(f'  POSSIBLE BUILTIN NAME COLLISION {rel}: {name!r} is built in on agy 1.5.21')
+            if not isinstance(data.get('description'), str) or not data['description'].strip():
+                print(f'  INVALID {rel}: missing or invalid description')
+            if platform == 'codex' and name in ROLES:
+                expected = codex_profile(codex_agent(name))
+                if data != expected:
+                    fields = sorted(key for key in data.keys() | expected.keys() if data.get(key) != expected.get(key))
+                    print(f'  KNOWN DRIFT {rel}: {", ".join(fields)}')
+    return profiles
+
+
+def installed_roles(profiles, platform, selected, changes, checking):
+    canonical = GENERATORS[platform][0]
+    paths = {canonical(role) for role in selected}
+    desired = {role for role in selected
+               if canonical(role) in changes or (checking and canonical(role) not in profiles)}
+    for rel, (name, _) in profiles.items():
+        if name in ROLES:
+            desired.add(name)
+        if rel not in paths:
+            if name in ROLES:
+                reason = 'declared at a different path' if name in selected else 'not selected'
+                print(f'INSTALLED ({reason}) {rel} ({name})')
+            else:
+                print(f'CUSTOM                   {rel} (outside selection; preserved)')
+    return [role for role in ROLES if role in desired]
+
+
+def audit_team(project):
+    """Report what is on disk, not what a client can actually discover in a trusted session."""
+    print(f'Team Audit: {project.path}')
+    print('On-disk inspection only. Verify discovery in a fresh trusted live session.')
+    agy_profiles = {}
+    installed = set()
+    for platform in ('antigravity', 'claude', 'codex', 'copilot'):
+        grouped = {}
+        for rel, (name, data) in profile_files(project, platform, audit=True).items():
+            if name is not None:
+                grouped.setdefault(name, []).append(rel)
+                if platform == 'antigravity':
+                    agy_profiles[name] = data
+        for name, paths in grouped.items():
+            if len(paths) > 1:
+                print(f'  DUPLICATE NAME {name!r}: {", ".join(map(str, paths))}')
+                if platform == 'antigravity':
+                    agy_profiles.pop(name, None)
+        names = sorted(grouped)
+        installed.update(names)
+        custom = [r for r in names if r not in ROLES]
+        label = ', '.join(names) if names else 'none'
+        suffix = f' (custom: {", ".join(custom)})' if custom else ''
+        print(f'  {platform:11} ({len(names):2d}): {label}{suffix}')
+
+    skills = []
+    for root in (Path('.agents/skills'), Path('.claude/skills')):
+        names = []
+        try:
+            for name in project.names(root):
+                rel = root / name / 'SKILL.md'
+                try:
+                    snapshot = project.read(rel)
+                    if snapshot is not None:
+                        names.append(name)
+                        fm = parse_antigravity_frontmatter(snapshot.content)
+                        if fm.get('name') != name:
+                            print(f'  INVALID {rel}: skill name must match folder {name!r}')
+                        if not isinstance(fm.get('description'), str) or not fm['description'].strip():
+                            print(f'  INVALID {rel}: missing or invalid description')
+                except (OSError, ValueError) as ex:
+                    print(f'  INVALID {rel}: {ex}')
+        except (OSError, ValueError) as ex:
+            print(f'  INVALID {root}: {ex}')
+        skills.extend(names)
+        print(f'  {root} ({len(names):2d}): {", ".join(names) if names else "none"}')
 
     skill_set = set(skills)
-    paired_with_skill = [f'{r} + {SKILL_EQUIVALENTS[r]}' for r in sorted(installed_roles)
+    paired_with_skill = [f'{r} + {SKILL_EQUIVALENTS[r]}' for r in sorted(installed)
                          if SKILL_EQUIVALENTS.get(r) in skill_set]
     if paired_with_skill:
         print(f'Roles installed alongside their matching skill: {", ".join(paired_with_skill)}')
 
     groups = {}
-    for role, path in agy_files.items():
-        fm = parse_antigravity_frontmatter(_read(path))
+    for role, fm in sorted(agy_profiles.items()):
         domain = ROLES[role]['domain'] if role in ROLES else 'custom'
         tools = tuple(sorted(fm.get('tools') or []))
         role_skills = tuple(sorted(fm.get('skills') or []))
@@ -607,7 +730,7 @@ def audit_team(project):
         print('  Note: Separate roles sharing an Antigravity profile still make sense for parallel work on disjoint')
         print('        files, independent implementation/test or security/architecture review pairs (e.g. software-lean,')
         print('        review-only), or distinct model tiers on other CLIs; otherwise fold checklists into --with-skills.')
-    elif agy_files:
+    elif agy_profiles:
         print('Overlapping Antigravity profiles: none')
     return 0
 
@@ -619,18 +742,28 @@ def main(argv=None):
     p.add_argument('--preset', nargs='+', choices=PRESETS, help='One or more presets; roles are combined')
     p.add_argument('--roles', nargs='+', metavar='ROLE', help='Additional role identifiers')
     p.add_argument('--with-agents-md', action='store_true',
-                   help='Create a starter AGENTS.md with KiCad/FreeCAD sections for those roles; '
-                        'if AGENTS.md exists, append only the domain sections it lacks')
+                   help='Install delegation and domain guidance plus selected platform notes')
     p.add_argument('--with-tools', action='store_true',
                    help='Also install the helper scripts and docs of each KiCad/FreeCAD domain selected')
     p.add_argument('--with-skills', action='store_true',
-                   help='Also install portable domain skills (.agents/skills/) for selected domains')
-    p.add_argument('--audit-team', action='store_true',
+                   help='Install selected domain skills in .agents/skills and/or .claude/skills')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--audit-team', action='store_true',
                    help='Inspect installed roles and domain skills in --project and flag overlapping Antigravity profiles')
     p.add_argument('--apply', action='store_true', help='Actually install (default: preview/dry-run)')
-    p.add_argument('--list', action='store_true', help='List roles, presets, and domain skills')
+    mode.add_argument('--list', action='store_true', help='List roles, presets, and domain skills')
+    mode.add_argument('--check', action='store_true', help='Report selected managed content drift without writing')
+    p.add_argument('--refresh-managed', action='store_true',
+                   help='Preview refreshing unchanged managed content and adopting exact legacy matches')
     p.add_argument('--skip-existing', action='store_true', help='Do not error on existing identical/different agent files; leave them unchanged')
     args = p.parse_args(argv)
+    if args.check and (args.apply or args.refresh_managed or args.skip_existing):
+        p.error('--check cannot be combined with --apply, --refresh-managed, or --skip-existing')
+    if args.list and (args.apply or args.refresh_managed):
+        p.error('--list cannot be combined with --apply or --refresh-managed')
+    if args.audit_team and any((args.preset, args.roles, args.apply, args.with_agents_md, args.refresh_managed,
+                                args.with_tools, args.with_skills, args.skip_existing)):
+        p.error('--audit-team is read-only and cannot be combined with install flags')
     if args.list:
         print('Presets:')
         for name, members in PRESETS.items():
@@ -645,79 +778,64 @@ def main(argv=None):
         return 0
     if args.project is None:
         p.error('--project is required unless --list is given')
-    project = args.project.expanduser().resolve()
-    if not project.is_dir():
-        p.error(f'Project directory does not exist: {project}')
-    if args.audit_team:
-        if any((args.preset, args.roles, args.apply, args.with_agents_md,
-                args.with_tools, args.with_skills, args.skip_existing)):
-            p.error('--audit-team is read-only and cannot be combined with install flags')
-        return audit_team(project)
     try:
+        project = Project(args.project.expanduser())
+        if args.audit_team:
+            return audit_team(project)
         roles = selections(args)
         for role in roles:
             caps(role)
-    except ValueError as ex:
-        p.error(str(ex))
-    platforms = list(dict.fromkeys(args.platforms))
-    files = planned_files(platforms, roles, args.with_agents_md, args.with_tools, args.with_skills)
-    appendable = appendable_blocks(roles, args.with_agents_md, args.with_tools, platforms)
-    changes = {}
-    appends = {}
-    conflicts = []
-    for rel, content in files.items():
-        target = project / rel
-        if target.exists():
-            if target.is_file() and _read(target) == content:
-                print(f'UNCHANGED {rel}')
-            elif target.is_file() and rel in appendable:
-                missing = missing_blocks(_read(target), appendable[rel])
-                if missing:
-                    appends[rel] = missing
-                else:
-                    print(f'UNCHANGED {rel} (already has the sections)')
-            elif args.skip_existing:
-                print(f'SKIP     {rel} (exists)')
-            else:
-                conflicts.append(str(rel))
-        else:
-            changes[rel] = content
-    if conflicts:
-        print('Conflicts detected; nothing changed:', file=sys.stderr)
-        for c in conflicts:
-            print(f'  {c}', file=sys.stderr)
-        print('Use --skip-existing to leave conflicting agent files untouched.', file=sys.stderr)
+        platforms = list(dict.fromkeys(args.platforms))
+        print(f'Project: {project.path}\nPlatforms: {", ".join(platforms)}\nRoles: {", ".join(roles)}')
+        plan = Plan(project, args.check, args.refresh_managed, args.skip_existing)
+        profiles = {platform: profile_files(project, platform) for platform in platforms}
+        # Clients can expose declared names separately from filenames. Do not
+        # create another profile when an existing declaration claims that name.
+        renamed = {}
+        for platform, found in profiles.items():
+            for rel, (name, _) in found.items():
+                if name in roles and rel != GENERATORS[platform][0](name):
+                    renamed.setdefault(GENERATORS[platform][0](name), []).append(rel)
+        files = planned_files(platforms, roles, False, args.with_tools, args.with_skills)
+        for rel, content in files.items():
+            if rel in renamed:
+                project.read(rel)  # Validate even the blocked canonical destination.
+                print(f'ROLE NAME CONFLICT       {rel} (also declared by {", ".join(map(str, renamed[rel]))})')
+                print('  Preserved. Keep one profile per declared name on each client, then rerun --check.')
+                plan.drift = True
+                if not (args.check or args.refresh_managed or args.skip_existing):
+                    plan.conflicts.append(rel)
+            elif rel != Path('.gitignore'):
+                plan.file(rel, content)
+        installed = {platform: installed_roles(profiles[platform], platform, roles, plan.changes, args.check)
+                     for platform in platforms}
+        blocks = appendable_blocks(roles, args.with_agents_md, args.with_tools, platforms, installed)
+        for rel, sections in blocks.items():
+            is_agents = rel == Path('AGENTS.md')
+            is_patterns = rel == Path('.gitignore')
+            prefix = agents_prefix(roles) if is_agents else ''
+            obsolete = tuple(f'## Model escalation: {title} roles' for title in DOMAIN_NAMES.values()) if is_agents else ()
+            plan.sections(rel, sections, prefix=prefix, patterns=is_patterns,
+                          legacy_note=rel.parent == Path('docs/agent-team'), obsolete=obsolete)
+        status = plan.finish()
+    except (OSError, ValueError) as ex:
+        print(f'Inspection failed; nothing changed: {ex}', file=sys.stderr)
         return 2
-    print(f'Project: {project}\nPlatforms: {", ".join(platforms)}\nRoles: {", ".join(roles)}')
-    if args.with_skills and 'claude' in platforms and not (project / '.claude/skills').exists():
-        print('Note: Claude Code reads skills from .claude/skills/; symlink .claude/skills -> ../.agents/skills if needed.')
+    if args.check or status:
+        return status
     if kits(roles) and not args.with_tools:
         print(f'Note: add --with-tools for the {"/".join(kits(roles))} helper scripts the agents refer to.')
     if not args.with_agents_md:
-        print('Note: add --with-agents-md for the model escalation rules in AGENTS.md.')
-    for rel in changes:
-        print(f'{"WRITE" if args.apply else "WOULD WRITE"} {rel}')
-    for rel, blocks in appends.items():
-        print(f'{"APPEND" if args.apply else "WOULD APPEND"} {rel} ({len(blocks)} section(s))')
+        print('Note: add --with-agents-md for delegation guidance and platform notes.')
     if not args.apply:
+        for rel in plan.changes:
+            print(f'WOULD WRITE {rel}')
         print('\nDry-run only. Add --apply to install.')
         return 0
-    for rel, content in changes.items():
-        dest = project / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        # Exclusive create: never overwrite a file that appeared after planning.
-        with dest.open('x', encoding='utf-8') as f:
-            f.write(content)
-        if content.startswith('#!'):
-            dest.chmod(dest.stat().st_mode | 0o111)
-    for rel, blocks in appends.items():
-        dest = project / rel
-        current = _read(dest)
-        separator = '' if not current else ('\n' if current.endswith('\n') else '\n\n')
-        with dest.open('a', encoding='utf-8') as f:
-            f.write(separator + '\n'.join(blocks))
-    print('\nInstalled. Restart your coding tool and verify agent discovery and model availability.')
-    return 0
+    status = plan.apply()
+    if not status:
+        print('\nInstall complete. Restart your coding tool and verify agent discovery and model availability.')
+    return status
 
 
 if __name__ == '__main__':
