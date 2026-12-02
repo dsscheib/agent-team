@@ -88,7 +88,7 @@ Keep project teams focused (typically **3–6 roles per domain**). Add a separat
 2. **A distinct model or escalation tier** (e.g., frontier audit vs. fast implementation).
 3. **Disjoint file ownership** you run in parallel (e.g., `circuit-designer` vs. `pcb-layout` vs. `firmware`, or `backend` vs. `frontend`).
 
-Work directly on narrow 1–3 file tasks rather than paying multi-agent bootstrap overhead; delegate when work splits cleanly into parallel tracks, needs context isolation (noisy tests, builds, verification scripts, or research), or warrants independent review, and pass explicit paths/line ranges so subagents return concise distilled summaries instead of raw dumps.
+Work directly on narrow 1–3 file tasks rather than paying multi-agent bootstrap overhead, unless the primary runs a top-tier model (Fable, GPT-6.2 Astra, Gemini 4 Carbon) and the specialist a cheaper one, or the primary's context is already large (every primary turn re-reads it); delegate when work splits cleanly into parallel tracks, needs context isolation (noisy tests, builds, verification scripts, or research), or warrants independent review, and pass explicit paths/line ranges so subagents return concise distilled summaries instead of raw dumps.
 
 When two specializations share identical runtime tools and models (such as `database` vs. `backend`, or `electronics-enclosure` vs. `cad-engineer`), use `--with-skills` (Antigravity `.agents/skills/<name>/SKILL.md`) so the domain checklist loads on demand without spawning another subagent:
 

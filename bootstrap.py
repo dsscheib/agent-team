@@ -90,7 +90,7 @@ Describe the purpose, audience, and key workflows of this repository.
 - TODO: Add build, lint, unit and integration commands.
 
 ## Agent delegation
-- Work directly on narrow single-track tasks (1-3 files, docs, or trivial edits) instead of paying subagent bootstrap overhead. Delegate when work benefits from parallel tracks, context isolation (noisy tests, builds, verification tools, or wide research), disjoint file ownership, or an independent read-only review. The parent retains integration responsibility.
+- Work directly on narrow single-track tasks (1-3 files, docs, or trivial edits) instead of paying subagent bootstrap overhead. Delegate such a task anyway when the matching specialist runs on a cheaper model than this session's top-tier model (such as Fable, GPT-6.2 Astra or Gemini 4 Carbon), or when this session's context is already large, since every turn here re-reads it. Delegate when work benefits from parallel tracks, context isolation (noisy tests, builds, verification tools, or wide research), disjoint file ownership, or an independent read-only review. The parent retains integration responsibility.
 - Bound every subagent prompt to explicit file paths, diffs, or line ranges, instruct workers not to scan unrelated history or logs, and request concise distilled summaries rather than raw tool dumps.
 - Avoid concurrent changes to overlapping files.
 - Pass explicit file paths or diffs when delegating to read-only reviewers (Antigravity CLI reviewers have `read_file` for repository inspection, without local search or shell tools).
