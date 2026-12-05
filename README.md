@@ -17,6 +17,8 @@ python3 bootstrap.py --project ~/Projects/my-project --platforms codex --preset 
 
 ## Presets
 
+For standard software on existing code, start with no team or `review-only`: in the author's tests ([agent-guidance](https://github.com/dsscheib/agent-guidance), Codex, tasks sized in minutes) one session did as well as a supervisor with specialists and cost about half as much. Add implementer roles for a new build or for work that splits into parallel ownership, such as a board, its firmware and its enclosure. The hardware presets were not part of those tests.
+
 - `review-only`: auditor-advisor, security
 - `software-lean`: implementer, integration-tester, security, auditor-advisor
 - `core`: backend, frontend, integration-tester, auditor-advisor
@@ -86,7 +88,7 @@ Keep project teams focused (typically **3–6 roles per domain**). Add a separat
 2. **A distinct model or escalation tier** (e.g., frontier audit vs. fast implementation).
 3. **Disjoint file ownership** you run in parallel (e.g., `circuit-designer` vs. `pcb-layout` vs. `firmware`, or `backend` vs. `frontend`).
 
-Work directly on narrow tasks. Delegate for independent evidence, noisy investigation, or disjoint ownership. Give agents explicit paths and ask for distilled findings. The parent owns review and integration.
+Work directly by default. Delegate for independent evidence, noisy investigation, or disjoint ownership run in parallel. Delegation often costs more usage than doing the work in one session, so do not delegate to save usage. Give agents explicit paths and ask for distilled findings. The parent owns review and integration.
 
 When two specializations share identical runtime tools and models (such as `database` vs. `backend`, or `electronics-enclosure` vs. `cad-engineer`), use `--with-skills` to install portable `.agents/skills/<name>/SKILL.md` checklists (discovered natively by Antigravity, Codex CLI, and GitHub Copilot CLI; with `claude` in `--platforms` the same skills also go to `.claude/skills/`, the only skills folder Claude Code reads) so domain guidance loads on demand without spawning another subagent:
 
@@ -142,7 +144,7 @@ In the tables below, Sol means `gpt-6.2-sol`, Terra means `gpt-6.1-terra`, and A
 
 | Project / preset | Recommended primary | Adjust for the task |
 |---|---|---|
-| General / `core`, `software-lean` | Sol Medium | Sol High for substantial implementation, failure-mode test design or engineering verification. Astra High for consequential audits and difficult tradeoffs. |
+| General / `core`, `software-lean` | Terra Low for changes to existing code, Sol Medium for new builds | Sol High for substantial implementation, failure-mode test design or engineering verification. Astra High for consequential audits and difficult tradeoffs. |
 | Web application / `web` | Sol Medium | Terra Medium for visual and routine writing work, Sol High for complex implementation. |
 | Backend, API, database / `service` | Sol High | Astra High for distributed consistency, major migrations or complex security architecture. |
 | Broad software / `full` | Sol High | Astra High for major redesigns across subsystems. |
