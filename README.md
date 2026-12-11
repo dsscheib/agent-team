@@ -61,7 +61,7 @@ The software roles `backend`, `frontend`, `database` and `devops` were folded in
 - Pass `--roles implementer` where you passed any of the four. Naming a retired role stops the run with exit `2` and a message that says so. For database or CI and deployment work, add `--with-skills`: it installs the `database-migrations` and `devops-ci` checklists that the `implementer` can load.
 - `--preset core` and `--preset service` still work and now select the `software-lean` roles. `web` no longer has separate backend and frontend roles.
 - Existing profile files such as `.codex/agents/backend.toml` are left alone, together with their entries in `docs/agent-team/escalation-<tool>.md` and `.agent-team.json`. A rerun adds the new profiles next to them and lists the old ones as `RETIRED`, and `--audit-team` marks them as retired. Your client still loads them until you delete them yourself.
-- The `implementer` keeps its own defaults. UI work that the `frontend` role ran on Terra Medium in Codex now starts on Sol High, and database or CI work that inherited the Copilot session model now prefers `mai-code-2`. Edit the installed profile if you want something else.
+- In Codex the `implementer` now starts on Terra Medium, where `frontend` already ran; server-side, database and CI work that started on Sol High starts there too, with Sol Medium as the first step up. Database or CI work that inherited the Copilot session model now prefers `mai-code-2`. Edit the installed profile if you want something else.
 
 ## KiCad and FreeCAD kits
 
@@ -134,7 +134,7 @@ Codex static reviewers set `[features] shell_tool = false` and have instructions
 
 ## Models and constraints
 
-- Codex defaults use GPT-6.2 Sol for most engineering (including component engineering, where footprint and pin errors force a board respin), GPT-6.1 Terra for frontend testing, UX review, documentation and slicer work, and GPT-6.2 Astra for security, auditors, power electronics and signal integrity. Reasoning effort ranges from Medium to Extra High.
+- Codex defaults use GPT-6.2 Sol for most engineering (including component engineering, where footprint and pin errors force a board respin), GPT-6.1 Terra for software implementation, frontend testing, UX review, documentation and slicer work, and GPT-6.2 Astra for security, auditors, power electronics and signal integrity. Reasoning effort ranges from Medium to Extra High.
 - Claude defaults: Haiku for documentation, Sonnet for implementation, Opus for the circuit designer (native schematic edits and design calculations), component engineering and electrical verification (where a pin, footprint or rating error forces a board respin), security, the software and mechanical auditors, power electronics and signal integrity, and Fable for the hardware auditor, the last review before a board is fabricated, where a missed error costs a respin. These use documented family aliases, **not** pinned versions; modify per project if desired. Every Claude agent file also sets `effort` (High for Opus roles, Medium for Haiku, Sonnet and Fable roles), so its authored settings do not depend on a model or client default. Claude agents get the `Skill` tool for project skills, and the same 11 research roles that get Antigravity's `search_web` also get `WebSearch` and `WebFetch`.
 - Most Copilot roles inherit the session model. GPT-6.2 Sol is the recommended explicit GPT session default. The five existing fast roles retain MAI pending comparison. Security, the three auditors, power electronics, and signal integrity author `gpt-6.2-astra` with `model-policy: required`. Treat that as intent unless the installed CLI demonstrates a lock. The generated tool aliases remain `read`, `search`, `edit`, and `execute`. See the [runtime compatibility matrix](docs/runtime-smoke.md#copilot-cli-compatibility-matrix).
 
@@ -174,7 +174,7 @@ Generated agent files author one model and effort. Codex CLI 0.172.0 kept the na
 
 | Specialist | Task-specific override |
 |---|---|
-| `implementer` | Astra High for complex concurrency, state machines, distributed consistency, major migrations and cross-cutting architecture; retain Sol High for ordinary implementation, including complex UI state and asynchronous behavior. Terra Medium for visual/component work and Sol Medium for small, familiar CI edits. |
+| `implementer` | Starts on Terra Medium. Sol Medium is the first step up: use it for a new build or substantial implementation, or when Terra falls short. Astra High after that for complex concurrency, state machines, distributed consistency, major migrations and cross-cutting architecture. |
 | `integration-tester` | Sol Medium when running established suites; retain High for test design involving concurrency, recovery, authorization or migrations. |
 | `ux-designer` | Terra Medium for straightforward visual feedback. |
 | `documentation` | Sol Medium for architecture, API reference or migration guides that require reasoning across complex code or conflicting sources; retain Terra Medium for routine docs. |
@@ -191,7 +191,9 @@ Generated agent files author one model and effort. Codex CLI 0.172.0 kept the na
 | `slicer-specialist` | Sol Medium for substantial scripting or export automation; retain Terra Medium for visual slicer workflows. |
 | `cad-verifier` | Sol High for unexplained geometry or export failures. |
 
-Keep component engineering and electrical verification on Sol High: their responsibilities include pinouts, footprints, ratings and engineering validation beyond automated rule checks. Software implementation, performance, firmware, CAD and assembly implementation also retain Sol High. Frontend testing and documentation retain Terra Medium.
+Keep component engineering and electrical verification on Sol High: their responsibilities include pinouts, footprints, ratings and engineering validation beyond automated rule checks. Performance, firmware, CAD and assembly implementation also retain Sol High. Software implementation, frontend testing and documentation run on Terra Medium.
+
+The `implementer`'s default follows [the December 2026 study](https://github.com/dsscheib/agent-guidance/blob/main/maintainer/V5_STUDY.md): on Codex, Terra at Low effort passed every change to existing code, as Sol at Medium did, at 7.0 against 23.9 projected credits per passing change over the whole task mix. On the new builds Terra passed 3 of 12 runs against Sol's 9 of 12, which is why Sol Medium is the first step up. Terra at Medium effort was not tested; it is a cautious starting point.
 
 Higher effort takes more time and tokens. Validate these choices on representative tasks. Luna is an optional evaluation arm only for narrow inventory or log triage, not a catalog default. See the [official model and reasoning-effort guidance](https://learn.chatgpt.com/docs/models). Model availability is client- and account-dependent (explicit Terra selection requires Codex CLI 0.159.0+ and account access). Confirm available models in your target session with `codex debug models` before relying on Terra roles.
 
@@ -244,8 +246,8 @@ Component engineering and electrical verification run on Opus by default, like t
 
 The generated `docs/agent-team/escalation-copilot.md` gives the model and reasoning effort for each task. These recommendations are based on the roles' responsibilities and the models' published strengths. [GitHub Copilot model comparison](https://docs.github.com/en/copilot/reference/ai-models/model-comparison) · [OpenAI model guide](https://learn.chatgpt.com/docs/models)
 
-- **GPT-6.2 Sol** at High for unexplained CAD failures, and Medium for slicer scripting, export automation and complex documentation (architecture, API reference, migration guides).
-- **GPT-6.2 Astra** at High for complex software concurrency, state machines, major migrations and cross-cutting architecture (`implementer`), PCB layout tradeoffs, board bring-up and conflicting enclosure requirements. These tasks can require several rounds of diagnosis and verification.
+- **GPT-6.2 Sol** at High for unexplained CAD failures, and Medium for slicer scripting, export automation and complex documentation (architecture, API reference, migration guides). Medium is also the `implementer`'s first step up, for a new build or substantial implementation.
+- **GPT-6.2 Astra** at High for complex software concurrency, state machines, major migrations and cross-cutting architecture (`implementer`, after Sol Medium), PCB layout tradeoffs, board bring-up and conflicting enclosure requirements. These tasks can require several rounds of diagnosis and verification.
 - **Claude Sonnet 5.5, then Claude Opus 5.5**, both at High, for failure-mode test design, novel circuit design, final fabrication review, coupled mechanical analysis and difficult printability decisions. Sonnet is the mid-tier first step; Opus runs only if Sonnet also falls short.
 - **Agent model** at Extra High (`xhigh`) for complex security reviews, comprehensive audits and difficult power or signal-integrity work. The profile requests Astra with a required policy. Verify the resolved model and effort before relying on it.
 

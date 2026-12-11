@@ -393,7 +393,8 @@ class BootstrapTests(unittest.TestCase):
 
     def test_escalation_reaches_opus_only_through_a_mid_tier_step(self):
         # Start cheap, then a mid-tier step, then the final setting: never a direct jump to Opus.
-        rank = {'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2, 'claude-sonnet-5.5': 0, 'claude-opus-5.5': 1}
+        rank = {'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2, 'claude-sonnet-5.5': 0, 'claude-opus-5.5': 1,
+                'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.2-astra': 2}
         for role, info in b.ROLES.items():
             rule = info.get('escalation') or {}
             mid = rule.get('mid') or {}
@@ -403,16 +404,21 @@ class BootstrapTests(unittest.TestCase):
                 if rule.get('copilot_model') == 'claude-opus-5.5':
                     self.assertEqual((mid.get('copilot_model'), mid.get('copilot_effort')),
                                      ('claude-sonnet-5.5', 'high'))
-                for platform in ('claude', 'copilot'):
+                for platform in ('codex', 'claude', 'copilot'):
                     if step := mid.get(f'{platform}_model'):
                         final = rule[f'{platform}_model']
                         self.assertLess((rank[step], b.EFFORTS.index(mid[f'{platform}_effort'])),
                                         (rank[final], b.EFFORTS.index(rule[f'{platform}_effort'])))
                         self.assertEqual(f'`{step}`, {mid[f"{platform}_effort"]} → `{final}`, '
                                          f'{rule[f"{platform}_effort"]}', b.escalation_setting(rule, platform))
-        expected = {'codex': ('No higher step authored', '`gpt-6.2-astra`, high'),
+                        if platform != 'copilot':  # a Copilot default may be the session model, which has no rank
+                            default = (rank[info[f'{platform}_model']],
+                                       b.EFFORTS.index(info.get(f'{platform}_effort') or 'medium'))
+                            self.assertGreater((rank[step], b.EFFORTS.index(mid[f'{platform}_effort'])), default)
+        sol_then_astra = '`gpt-6.2-sol`, medium → `gpt-6.2-astra`, high'
+        expected = {'codex': ('No higher step authored', sol_then_astra),
                     'claude': ('`sonnet`, high → `opus`, high', '`sonnet`, high → `opus`, high'),
-                    'copilot': ('`claude-sonnet-5.5`, high → `claude-opus-5.5`, high', '`gpt-6.2-astra`, high')}
+                    'copilot': ('`claude-sonnet-5.5`, high → `claude-opus-5.5`, high', sol_then_astra)}
         for platform, (tester, implementer) in expected.items():
             self.assertIn(f'- Escalation: {tester}', b.role_note('integration-tester', platform))
             self.assertIn(f'- Escalation: {implementer}', b.role_note('implementer', platform))
@@ -423,6 +429,13 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn('- Escalation: `opus`, xhigh → `fable`, high', b.role_note(role, 'claude'))
         self.assertEqual(b.ROLES['hardware-auditor']['claude_model'], 'fable')
         self.assertIn('- Escalation: `fable`, high', b.role_note('hardware-auditor', 'claude'))
+
+    def test_implementer_starts_on_terra_medium_in_codex(self):
+        profile = tomllib.loads(b.codex_agent('implementer'))
+        self.assertEqual((profile['model'], profile['model_reasoning_effort']), ('gpt-6.1-terra', 'medium'))
+        note = b.role_note('implementer', 'codex')
+        self.assertIn('- Default: `gpt-6.1-terra`, medium', note)
+        self.assertIn('- Typical trigger: New builds, substantial implementation,', note)
 
     def test_escalation_mid_step_is_validated(self):
         saved = b.ROLES['integration-tester']['escalation']
@@ -903,9 +916,9 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(tomllib.loads(b.codex_agent('implementer'))['name'], 'implementer')
         self.assertIn('Edit', b.claude_agent('implementer').split('---')[1])
         self.assertIn('"edit"', b.copilot_agent('implementer').split('---')[1])
-        self.assertIn('- Escalation: `gpt-6.2-astra`, high', b.role_note('implementer', 'codex'))
+        self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.2-astra`, high', b.role_note('implementer', 'codex'))
         self.assertIn('- Escalation: `sonnet`, high → `opus`, high', b.role_note('implementer', 'claude'))
-        self.assertIn('- Escalation: `gpt-6.2-astra`, high', b.role_note('implementer', 'copilot'))
+        self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.2-astra`, high', b.role_note('implementer', 'copilot'))
         agy_fm = b.antigravity_agent('implementer').split('---')[1]
         self.assertIn('mainAgent: false', agy_fm)
         self.assertIn('  - write_file', agy_fm)
