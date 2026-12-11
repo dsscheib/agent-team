@@ -94,7 +94,7 @@ Describe the purpose, audience, and key workflows of this repository.
 - TODO: Add build, lint, unit and integration commands.'''
 
 DELEGATION_SECTION = """## Agent delegation
-- Work directly on narrow tasks. Delegate for independent evidence, noisy investigation, or disjoint ownership. Give each worker explicit paths and a bounded deliverable. The parent reviews and integrates the results.
+- Work directly by default. Delegate for independent evidence, noisy investigation, or disjoint ownership run in parallel. Delegation often costs more usage than doing the work in one session, so do not delegate to save usage. Give each worker explicit paths and a bounded deliverable. The parent reviews and integrates the results.
 - Use domain skills for reusable procedures. Start specialists at their configured defaults.
 - Escalate after a specialist asks for help or still falls short after specific feedback. Read only your client's notes in `docs/agent-team/escalation-<tool>.md`. Use one available override at a time with the listed model and explicit effort where supported. Stop when no higher step is listed, and ask the user when a client or model switch is needed."""
 
