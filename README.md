@@ -17,7 +17,7 @@ python3 bootstrap.py --project ~/Projects/my-project --platforms codex --preset 
 
 ## Presets
 
-For standard software on existing code, start with no team or `review-only`: in the author's tests ([agent-guidance](https://github.com/dsscheib/agent-guidance), Codex, tasks sized in minutes) one session did as well as a supervisor with specialists and cost about half as much. Add implementer roles for a new build or for work that splits into parallel ownership, such as a board, its firmware and its enclosure. The hardware presets were not part of those tests.
+For standard software on existing code, start with no team or `review-only`: in the author's tests ([the December 2026 study](https://github.com/dsscheib/agent-guidance/blob/main/maintainer/V5_STUDY.md), Codex, tasks sized in minutes) one session passed as often on changes to existing software as a supervisor with a specialist, and over the whole task mix (new builds included) it cost about half as much per passing change. That is one setup. Add implementer roles for a new build or for work that splits into parallel ownership, such as a board, its firmware and its enclosure. The hardware presets were not part of those tests.
 
 - `review-only`: auditor-advisor, security
 - `software-lean`: implementer, integration-tester, security, auditor-advisor
