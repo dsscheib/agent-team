@@ -41,12 +41,12 @@ class BootstrapTests(unittest.TestCase):
             config = 'model = "custom-parent"\n[agents]\nmax_threads = 2\n'
             (p/'.codex/config.toml').write_text(config)
             (p/'.codex/agents/existing.toml').write_text('name = "existing"\n')
-            args = ['--project',td,'--platforms','codex','claude','copilot','antigravity','--roles','backend','auditor-advisor','--apply']
+            args = ['--project',td,'--platforms','codex','claude','copilot','antigravity','--roles','implementer','auditor-advisor','--apply']
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(b.main(args),0)
             self.assertEqual((p/'.codex/config.toml').read_text(), config)
             self.assertEqual((p/'.codex/agents/existing.toml').read_text(),'name = "existing"\n')
-            for path in ('.codex/agents/backend.toml', '.github/agents/auditor-advisor.agent.md',
+            for path in ('.codex/agents/implementer.toml', '.github/agents/auditor-advisor.agent.md',
                          '.agents/agents/auditor-advisor.md', '.claude/agents/auditor-advisor.md'):
                 self.assertTrue((p/path).exists(), path)
             self.assertFalse(any(p.glob('.codex/*.bak')))
@@ -57,25 +57,26 @@ class BootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project',td,'--roles','backend','--apply']),0)
-                self.assertEqual(b.main(['--project',td,'--roles','backend','frontend','--apply']),0)
-            self.assertEqual(sorted(f.name for f in (p/'.codex/agents').iterdir()), ['backend.toml','frontend.toml'])
+                self.assertEqual(b.main(['--project',td,'--roles','implementer','--apply']),0)
+                self.assertEqual(b.main(['--project',td,'--roles','implementer','documentation','--apply']),0)
+            self.assertEqual(sorted(f.name for f in (p/'.codex/agents').iterdir()),
+                             ['documentation.toml','implementer.toml'])
 
     def test_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as td:
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project',td,'--preset','core']),0)
+                self.assertEqual(b.main(['--project',td,'--preset','software-lean']),0)
             self.assertEqual(list(Path(td).iterdir()),[])
 
     def test_conflicts_do_not_change_project(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td)
             (p/'.claude/agents').mkdir(parents=True)
-            conflict=p/'.claude/agents/backend.md'
+            conflict=p/'.claude/agents/implementer.md'
             conflict.write_text('custom')
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(b.main(['--project',td,'--platforms','claude','--roles','backend','frontend','--apply']),2)
-            self.assertFalse((p/'.claude/agents/frontend.md').exists())
+                self.assertEqual(b.main(['--project',td,'--platforms','claude','--roles','implementer','documentation','--apply']),2)
+            self.assertFalse((p/'.claude/agents/documentation.md').exists())
             self.assertEqual(conflict.read_text(),'custom')
 
     def test_inspectors_run_commands_but_do_not_edit(self):
@@ -109,13 +110,13 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual((b.ROLES['documentation']['claude_model'],
                           b.ROLES['documentation']['escalation']['claude_model']), ('haiku', 'sonnet'))
         self.assertIn('- Escalation: `sonnet`, medium', b.role_note('documentation', 'claude'))
-        saved = b.ROLES['backend']['claude_effort']
+        saved = b.ROLES['implementer']['claude_effort']
         try:
-            b.ROLES['backend']['claude_effort'] = 'extreme'
+            b.ROLES['implementer']['claude_effort'] = 'extreme'
             with self.assertRaisesRegex(ValueError, 'claude_effort'):
-                b.caps('backend')
+                b.caps('implementer')
         finally:
-            b.ROLES['backend']['claude_effort'] = saved
+            b.ROLES['implementer']['claude_effort'] = saved
 
     def test_only_documented_tool_names(self):
         disallowed_agy = ('find_by_name', 'view_file', 'grep_search', 'write_to_file', 'replace_file_content')
@@ -172,13 +173,12 @@ class BootstrapTests(unittest.TestCase):
         self.assertFalse(any(line.startswith('models') for line in pinned))
         self.assertIn('model-policy: required', pinned)
         self.assertFalse(any(line.startswith('modelPolicy') for line in pinned))
-        inherited = b.copilot_agent('database').split('---')[1].splitlines()
+        inherited = b.copilot_agent('performance').split('---')[1].splitlines()
         self.assertFalse(any(line.startswith('model') for line in inherited))
 
     def test_copilot_mai_models_are_preferred_not_required(self):
-        expected = {'implementer': 'mai-code-2', 'backend': 'mai-code-2', 'frontend': 'mai-code-2',
-                    'frontend-tester': 'mai-code-2', 'integration-tester': 'mai-code-2', 'ux-designer': 'mai-code-2',
-                    'documentation': 'mai-code-2-flash'}
+        expected = {'implementer': 'mai-code-2', 'frontend-tester': 'mai-code-2', 'integration-tester': 'mai-code-2',
+                    'ux-designer': 'mai-code-2', 'documentation': 'mai-code-2-flash'}
         self.assertEqual({r: i['copilot_model'] for r, i in b.ROLES.items() if i['copilot_model'].startswith('mai-')},
                          expected)
         for role, model in expected.items():
@@ -188,28 +188,28 @@ class BootstrapTests(unittest.TestCase):
             self.assertFalse(any(line.startswith('models:') for line in fm))
             self.assertFalse(b.copilot_required(role))
         # A preferred default still escalates to a stronger model on the task call.
-        self.assertIn('- Escalation: `gpt-6.2-sol`, high', b.role_note('frontend', 'copilot'))
-        saved = dict(b.ROLES['frontend'])
+        self.assertIn('- Escalation: `gpt-6.2-sol`, medium', b.role_note('documentation', 'copilot'))
+        saved = dict(b.ROLES['documentation'])
         try:
-            b.ROLES['frontend']['copilot_model_policy'] = 'sometimes'
+            b.ROLES['documentation']['copilot_model_policy'] = 'sometimes'
             with self.assertRaisesRegex(ValueError, 'copilot_model_policy'):
-                b.copilot_agent('frontend')
-            del b.ROLES['frontend']['copilot_model_policy']
+                b.copilot_agent('documentation')
+            del b.ROLES['documentation']['copilot_model_policy']
             with self.assertRaisesRegex(ValueError, 'required Copilot model'):
-                b.caps('frontend')
+                b.caps('documentation')
         finally:
-            b.ROLES['frontend'].clear()
-            b.ROLES['frontend'].update(saved)
+            b.ROLES['documentation'].clear()
+            b.ROLES['documentation'].update(saved)
 
     def test_frontmatter_survives_yaml_special_characters(self):
-        saved = b.ROLES['backend']['description']
+        saved = b.ROLES['implementer']['description']
         try:
-            b.ROLES['backend']['description'] = 'Owns APIs: auth, "quotes" and # hashes'
+            b.ROLES['implementer']['description'] = 'Owns APIs: auth, "quotes" and # hashes'
             for gen in (b.claude_agent, b.copilot_agent, b.antigravity_agent):
-                line = [l for l in gen('backend').splitlines() if l.startswith('description: ')][0]
-                self.assertEqual(json.loads(line[len('description: '):]), b.ROLES['backend']['description'])
+                line = [l for l in gen('implementer').splitlines() if l.startswith('description: ')][0]
+                self.assertEqual(json.loads(line[len('description: '):]), b.ROLES['implementer']['description'])
         finally:
-            b.ROLES['backend']['description'] = saved
+            b.ROLES['implementer']['description'] = saved
 
     def test_list_does_not_need_project(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -218,7 +218,7 @@ class BootstrapTests(unittest.TestCase):
 
     def test_missing_project_is_an_error(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            b.main(['--preset','core'])
+            b.main(['--preset','software-lean'])
 
     def test_catalog_domains_and_presets_are_consistent(self):
         self.assertEqual(set(b.ROLES), set(b.DETAILS))
@@ -233,7 +233,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('KiCad 10 electronics operating principles', b.body('pcb-layout'))
         self.assertIn('FreeCAD mechanical', b.body('cad-verifier'))
         self.assertNotIn('Never assume a language, framework', b.body('pcb-layout'))
-        self.assertIn('Never assume a language, framework', b.body('backend'))
+        self.assertIn('Never assume a language, framework', b.body('implementer'))
         self.assertIn('review-only', b.body('hardware-auditor'))
         self.assertIn('shell_tool = false', b.codex_agent('mechanical-auditor'))
         self.assertNotIn('Edit', b.claude_agent('cad-verifier').split('---')[1])
@@ -330,15 +330,15 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual((p/'.gitignore').read_text(), '/reports\n' + b.GITIGNORE_BLOCK.removeprefix('reports/\n'))
         with tempfile.TemporaryDirectory() as td:
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project', td, '--preset', 'core', '--with-tools', '--apply']), 0)
+                self.assertEqual(b.main(['--project', td, '--preset', 'software-lean', '--with-tools', '--apply']), 0)
             self.assertFalse((Path(td)/'.gitignore').exists())
 
     def test_mixed_agents_md_keeps_software_starter(self):
-        text = b.agents_md(['backend', 'cad-engineer'])
+        text = b.agents_md(['implementer', 'cad-engineer'])
         self.assertIn('## Tech stack', text)
         self.assertIn('## Mechanical (FreeCAD)', text)
         self.assertNotIn('## Model escalation:', text)
-        self.assertEqual(b.agents_md(['backend']), b.STARTER_AGENTS_MD)
+        self.assertEqual(b.agents_md(['implementer']), b.STARTER_AGENTS_MD)
 
     def test_escalation_rules_cover_each_domain_and_point_upward(self):
         rank = {'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.2-astra': 2, 'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2}
@@ -393,7 +393,8 @@ class BootstrapTests(unittest.TestCase):
 
     def test_escalation_reaches_opus_only_through_a_mid_tier_step(self):
         # Start cheap, then a mid-tier step, then the final setting: never a direct jump to Opus.
-        rank = {'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2, 'claude-sonnet-5.5': 0, 'claude-opus-5.5': 1}
+        rank = {'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2, 'claude-sonnet-5.5': 0, 'claude-opus-5.5': 1,
+                'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.2-astra': 2}
         for role, info in b.ROLES.items():
             rule = info.get('escalation') or {}
             mid = rule.get('mid') or {}
@@ -403,19 +404,24 @@ class BootstrapTests(unittest.TestCase):
                 if rule.get('copilot_model') == 'claude-opus-5.5':
                     self.assertEqual((mid.get('copilot_model'), mid.get('copilot_effort')),
                                      ('claude-sonnet-5.5', 'high'))
-                for platform in ('claude', 'copilot'):
+                for platform in ('codex', 'claude', 'copilot'):
                     if step := mid.get(f'{platform}_model'):
                         final = rule[f'{platform}_model']
                         self.assertLess((rank[step], b.EFFORTS.index(mid[f'{platform}_effort'])),
                                         (rank[final], b.EFFORTS.index(rule[f'{platform}_effort'])))
                         self.assertEqual(f'`{step}`, {mid[f"{platform}_effort"]} → `{final}`, '
                                          f'{rule[f"{platform}_effort"]}', b.escalation_setting(rule, platform))
-        expected = {'codex': ('No higher step authored', '`gpt-6.2-sol`, high'),
+                        if platform != 'copilot':  # a Copilot default may be the session model, which has no rank
+                            default = (rank[info[f'{platform}_model']],
+                                       b.EFFORTS.index(info.get(f'{platform}_effort') or 'medium'))
+                            self.assertGreater((rank[step], b.EFFORTS.index(mid[f'{platform}_effort'])), default)
+        sol_then_astra = '`gpt-6.2-sol`, medium → `gpt-6.2-astra`, high'
+        expected = {'codex': ('No higher step authored', sol_then_astra),
                     'claude': ('`sonnet`, high → `opus`, high', '`sonnet`, high → `opus`, high'),
-                    'copilot': ('`claude-sonnet-5.5`, high → `claude-opus-5.5`, high', '`gpt-6.2-sol`, high')}
-        for platform, (tester, frontend) in expected.items():
+                    'copilot': ('`claude-sonnet-5.5`, high → `claude-opus-5.5`, high', sol_then_astra)}
+        for platform, (tester, implementer) in expected.items():
             self.assertIn(f'- Escalation: {tester}', b.role_note('integration-tester', platform))
-            self.assertIn(f'- Escalation: {frontend}', b.role_note('frontend', platform))
+            self.assertIn(f'- Escalation: {implementer}', b.role_note('implementer', platform))
         # The software and mechanical auditors reach Fable only after Opus Extra High; the hardware
         # auditor, the last review before fabrication, starts on Fable and escalates its effort.
         for role in ('auditor-advisor', 'mechanical-auditor'):
@@ -423,6 +429,13 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn('- Escalation: `opus`, xhigh → `fable`, high', b.role_note(role, 'claude'))
         self.assertEqual(b.ROLES['hardware-auditor']['claude_model'], 'fable')
         self.assertIn('- Escalation: `fable`, high', b.role_note('hardware-auditor', 'claude'))
+
+    def test_implementer_starts_on_terra_medium_in_codex(self):
+        profile = tomllib.loads(b.codex_agent('implementer'))
+        self.assertEqual((profile['model'], profile['model_reasoning_effort']), ('gpt-6.1-terra', 'medium'))
+        note = b.role_note('implementer', 'codex')
+        self.assertIn('- Default: `gpt-6.1-terra`, medium', note)
+        self.assertIn('- Typical trigger: New builds, substantial implementation,', note)
 
     def test_escalation_mid_step_is_validated(self):
         saved = b.ROLES['integration-tester']['escalation']
@@ -466,7 +479,7 @@ class BootstrapTests(unittest.TestCase):
             doc = b.planned_files([platform], roles, True)[Path(b.ESCALATION_DOC.format(platform))]
             self.assertTrue(doc.startswith(f'# Model escalation: {b.TOOL_TITLES[platform]}\n'))
             self.assertIn(b.TOOL_NOTES[platform], doc)
-            self.assertIn('## `backend`', doc)
+            self.assertIn('## `implementer`', doc)
             self.assertNotIn('## `documentation`', doc)
             for other in set(b.PLATFORMS) - {platform}:
                 self.assertNotIn(b.TOOL_NOTES[other], doc)
@@ -482,7 +495,7 @@ class BootstrapTests(unittest.TestCase):
                 self.assertEqual(b.main(base + ['--preset', 'web']), 0)
             doc = Path(td) / b.ESCALATION_DOC.format('copilot')
             first = doc.read_text()
-            self.assertIn('## `frontend`', first)
+            self.assertIn('## `ux-designer`', first)
             self.assertNotIn('## `pcb-layout`', first)
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(b.main(base + ['--preset', 'kicad-core']), 0)
@@ -499,11 +512,11 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('\n## Layout priorities\n', template.read_text())
 
     def test_every_domain_tells_specialists_to_ask_for_escalation(self):
-        for role in ('backend', 'pcb-layout', 'cad-verifier'):
+        for role in ('implementer', 'pcb-layout', 'cad-verifier'):
             self.assertIn('needs escalation', b.body(role))
 
     def test_specialist_escalation_paths_refer_to_their_platform_only(self):
-        roles = ['backend', 'circuit-designer', 'cad-verifier']
+        roles = ['implementer', 'circuit-designer', 'cad-verifier']
         files = b.planned_files(b.PLATFORMS, roles, True)
         for platform, (path_for, _) in b.GENERATORS.items():
             expected = b.ESCALATION_DOC.format(platform)
@@ -521,9 +534,9 @@ class BootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project', td, '--preset', 'core', '--with-agents-md', '--apply']), 0)
+                self.assertEqual(b.main(['--project', td, '--preset', 'software-lean', '--with-agents-md', '--apply']), 0)
             self.assertFalse((p/'CLAUDE.md').exists())
-            args = ['--project', td, '--platforms', 'claude', '--preset', 'core', '--with-agents-md', '--apply']
+            args = ['--project', td, '--platforms', 'claude', '--preset', 'software-lean', '--with-agents-md', '--apply']
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(b.main(args), 0)
             self.assertEqual((p/'CLAUDE.md').read_text().splitlines()[1], '@AGENTS.md')
@@ -903,9 +916,9 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(tomllib.loads(b.codex_agent('implementer'))['name'], 'implementer')
         self.assertIn('Edit', b.claude_agent('implementer').split('---')[1])
         self.assertIn('"edit"', b.copilot_agent('implementer').split('---')[1])
-        self.assertIn('- Escalation: `gpt-6.2-astra`, high', b.role_note('implementer', 'codex'))
+        self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.2-astra`, high', b.role_note('implementer', 'codex'))
         self.assertIn('- Escalation: `sonnet`, high → `opus`, high', b.role_note('implementer', 'claude'))
-        self.assertIn('- Escalation: `gpt-6.2-astra`, high', b.role_note('implementer', 'copilot'))
+        self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.2-astra`, high', b.role_note('implementer', 'copilot'))
         agy_fm = b.antigravity_agent('implementer').split('---')[1]
         self.assertIn('mainAgent: false', agy_fm)
         self.assertIn('  - write_file', agy_fm)
@@ -1048,11 +1061,11 @@ class BootstrapTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(b.main(['--project', td, '--audit-team']), 0)
             report = out.getvalue()
-            self.assertIn('antigravity (12):', report)
+            self.assertIn('antigravity (11):', report)
             self.assertIn('(custom: custom-hw, custom-hw-2)', report)
             self.assertIn('.agents/skills ( 8):', report)
             self.assertIn('Roles installed alongside their matching skill: component-engineer + kicad-bom-sourcing', report)
-            self.assertIn('OVERLAP [software] (3 roles): backend, frontend, integration-tester', report)
+            self.assertIn('OVERLAP [software] (2 roles): implementer, integration-tester', report)
             self.assertIn('OVERLAP [kicad] (2 roles): circuit-designer, component-engineer', report)
             self.assertIn('skill equivalents (--with-skills): component-engineer -> kicad-bom-sourcing', report)
             self.assertNotIn('ux-designer ->', report)
@@ -1067,11 +1080,13 @@ class BootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(b.main(['--project', td, '--platforms', 'antigravity',
-                                         '--roles', 'database', 'auditor-advisor', '--with-skills', '--apply']), 0)
+                                         '--roles', 'electronics-enclosure', 'mechanical-auditor',
+                                         '--with-skills', '--apply']), 0)
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(b.main(['--project', td, '--audit-team']), 0)
             report = out.getvalue()
-            self.assertIn('Roles installed alongside their matching skill: database + database-migrations', report)
+            self.assertIn('Roles installed alongside their matching skill: '
+                          'electronics-enclosure + freecad-enclosure-design', report)
             self.assertIn('Overlapping Antigravity profiles: none', report)
 
         with tempfile.TemporaryDirectory() as td:

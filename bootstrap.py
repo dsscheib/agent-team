@@ -43,9 +43,7 @@ def domain_skills(domain):
 PRESETS = {
     'review-only': ['auditor-advisor', 'security'],
     'software-lean': ['implementer', 'integration-tester', 'security', 'auditor-advisor'],
-    'core': ['backend', 'frontend', 'integration-tester', 'auditor-advisor'],
-    'service': ['backend', 'database', 'integration-tester', 'security', 'devops'],
-    'web': ['backend', 'frontend', 'frontend-tester', 'integration-tester', 'ux-designer'],
+    'web': ['implementer', 'frontend-tester', 'integration-tester', 'ux-designer'],
     'full': domain_roles('software'),
     'kicad-lean': ['circuit-designer', 'pcb-layout', 'electrical-verifier', 'hardware-auditor'],
     'kicad-core': ['circuit-designer', 'pcb-layout', 'component-engineer', 'electrical-verifier', 'hardware-auditor'],
@@ -54,6 +52,39 @@ PRESETS = {
     'freecad-core': ['cad-engineer', 'mechanical-engineer', 'printability-engineer', 'cad-verifier', 'mechanical-auditor'],
     'freecad-full': domain_roles('freecad'),
 }
+# Presets that selected the retired software roles, each with the preset to use now. The successor is not
+# the same team, so a retired name stops the run instead of quietly selecting it.
+RETIRED_PRESETS = {'core': 'software-lean', 'service': 'software-lean'}
+
+
+def preset_name(name):
+    """argparse type for --preset: a retired name gets a message that names its successor."""
+    if name in RETIRED_PRESETS and name not in PRESETS:
+        new = RETIRED_PRESETS[name]
+        raise argparse.ArgumentTypeError(f'preset {name} was retired with the roles it selected. '
+                                         f'Use --preset {new} ({", ".join(PRESETS[new])}).')
+    return name
+
+# Software roles folded into `implementer`, each with the domain skill that carries its checklist, if any.
+# Profile files already installed under these names are left alone.
+RETIRED_ROLES = {'backend': None, 'frontend': None, 'database': 'database-migrations', 'devops': 'devops-ci'}
+RETIRED_LABEL = 'retired, folded into implementer'
+
+
+def retired_roles(names):
+    """Retired names among `names`, unless a customized catalog defines the role again."""
+    return [r for r in RETIRED_ROLES if r in names and r not in ROLES]
+
+
+def retired_message(names):
+    many = len(names) > 1
+    text = (f'{"Roles" if many else "Role"} {", ".join(names)} {"were" if many else "was"} folded into implementer. '
+            'Select implementer instead.')
+    skills = [RETIRED_ROLES[r] for r in names if RETIRED_ROLES[r]]
+    if skills:
+        text += (f' Add --with-skills to install the {" and ".join(skills)} '
+                 f'{"checklists" if len(skills) > 1 else "checklist"}.')
+    return text
 
 # What each kind of role may do.
 #   implementer, tester: edit files and run commands
@@ -261,9 +292,12 @@ GENERATORS = {
 def selections(args):
     requested = {r for preset in args.preset or [] for r in PRESETS[preset]}
     requested.update(args.roles or [])
-    unknown = sorted(requested - ROLES.keys())
-    if unknown:
-        raise ValueError(f'Unknown roles: {", ".join(unknown)}')
+    retired = retired_roles(requested)
+    unknown = sorted(requested - ROLES.keys() - set(retired))
+    problems = ([f'Unknown roles: {", ".join(unknown)}'] if unknown else []) + (
+        [retired_message(retired)] if retired else [])
+    if problems:
+        raise ValueError('. '.join(problems))
     if not requested:
         raise ValueError(f'Select --preset {"|".join(PRESETS)} and/or --roles role1 role2')
     return [r for r in ROLES if r in requested]
@@ -560,9 +594,8 @@ def parse_antigravity_frontmatter(text):
 
 # Implementer roles whose domain checklist can be folded into --with-skills (.agents/skills/) instead of a
 # separate subagent (inspector and reviewer roles are excluded so independent checks and stronger models stay intact).
+# The software pairs are gone with their roles: see RETIRED_ROLES.
 SKILL_EQUIVALENTS = {
-    'database': 'database-migrations',
-    'devops': 'devops-ci',
     'component-engineer': 'kicad-bom-sourcing',
     'hardware-bringup': 'kicad-bringup-plan',
     'electronics-enclosure': 'freecad-enclosure-design',
@@ -647,6 +680,8 @@ def installed_roles(profiles, platform, selected, changes, checking):
             if name in ROLES:
                 reason = 'declared at a different path' if name in selected else 'not selected'
                 print(f'INSTALLED ({reason}) {rel} ({name})')
+            elif retired_roles([name]):
+                print(f'RETIRED                  {rel} ({name}; {RETIRED_LABEL}; preserved)')
             else:
                 print(f'CUSTOM                   {rel} (outside selection; preserved)')
     return [role for role in ROLES if role in desired]
@@ -672,9 +707,12 @@ def audit_team(project):
                     agy_profiles.pop(name, None)
         names = sorted(grouped)
         installed.update(names)
-        custom = [r for r in names if r not in ROLES]
+        retired = sorted(retired_roles(names))
+        custom = [r for r in names if r not in ROLES and r not in retired]
         label = ', '.join(names) if names else 'none'
-        suffix = f' (custom: {", ".join(custom)})' if custom else ''
+        notes = ([f'custom: {", ".join(custom)}'] if custom else []) + (
+            [f'{RETIRED_LABEL}: {", ".join(retired)}'] if retired else [])
+        suffix = f' ({"; ".join(notes)})' if notes else ''
         print(f'  {platform:11} ({len(names):2d}): {label}{suffix}')
 
     skills = []
@@ -707,7 +745,7 @@ def audit_team(project):
 
     groups = {}
     for role, fm in sorted(agy_profiles.items()):
-        domain = ROLES[role]['domain'] if role in ROLES else 'custom'
+        domain = ROLES[role]['domain'] if role in ROLES else 'retired' if retired_roles([role]) else 'custom'
         tools = tuple(sorted(fm.get('tools') or []))
         role_skills = tuple(sorted(fm.get('skills') or []))
         subagent = fm.get('subagent', 'true')
@@ -739,7 +777,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument('--project', type=Path, help='Existing project root (directory); required unless --list')
     p.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=['codex'])
-    p.add_argument('--preset', nargs='+', choices=PRESETS, help='One or more presets; roles are combined')
+    p.add_argument('--preset', nargs='+', type=preset_name, choices=PRESETS,
+                   help='One or more presets; roles are combined')
     p.add_argument('--roles', nargs='+', metavar='ROLE', help='Additional role identifiers')
     p.add_argument('--with-agents-md', action='store_true',
                    help='Install delegation and domain guidance plus selected platform notes')
