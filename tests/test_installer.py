@@ -215,7 +215,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_refresh_updates_unchanged_content_and_keeps_customizations(self):
-        selection = ('--preset', 'core', '--roles', 'documentation', '--with-agents-md')
+        selection = ('--preset', 'software-lean', '--roles', 'documentation', '--with-agents-md')
         self.assertEqual(self.run_cli(*selection, '--apply')[0], 0)
         notes = self.root / self.notes
         agents = self.root / 'AGENTS.md'
@@ -451,47 +451,46 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn('retired', out)
         self.assertIn('Project-specific backend role', (self.root / '.codex/agents/backend.toml').read_text())
 
-    def test_core_and_service_are_older_names_for_software_lean(self):
+    def test_retired_presets_stop_the_run_and_name_software_lean(self):
         lean = ['implementer', 'integration-tester', 'security', 'auditor-advisor']
         self.assertEqual(b.PRESETS['software-lean'], lean)
-        self.assertEqual(b.PRESET_ALIASES, {'core': 'software-lean', 'service': 'software-lean'})
-        selection = ('--platforms', *b.PLATFORMS, '--with-agents-md', '--with-skills')
-        rc, lean_preview, _ = self.run_cli(*selection, '--preset', 'software-lean')
-        self.assertEqual(rc, 0)
-        self.assertIn(f'Roles: {", ".join(lean)}\n', lean_preview)
-        self.assertIn('WOULD WRITE .codex/agents/implementer.toml', lean_preview)
+        self.assertEqual(b.RETIRED_PRESETS, {'core': 'software-lean', 'service': 'software-lean'})
         for name in ('core', 'service'):
             with self.subTest(preset=name):
-                self.assertEqual(b.PRESETS[name], lean)
-                rc, preview, _ = self.run_cli(*selection, '--preset', name)
-                self.assertEqual((rc, preview), (0, lean_preview))
-        # An install under one name is current under the other two.
-        self.assertEqual(self.run_cli(*selection, '--preset', 'core', '--apply')[0], 0)
-        installed = self.snapshot()
-        for name in ('software-lean', 'service'):
-            self.assertEqual(self.run_cli(*selection, '--preset', name, '--check')[0], 0)
-            self.assertEqual(self.run_cli(*selection, '--preset', name, '--apply')[0], 0)
-        self.assertEqual(self.snapshot(), installed)
-        self.assertEqual(sorted(path.name for path in (self.root / '.codex/agents').iterdir()),
-                         sorted(f'{role}.toml' for role in lean))
+                self.assertNotIn(name, b.PRESETS)
+                for mode in ((), ('--apply',), ('--check',)):
+                    rc, out, err = self.run_cli('--preset', name, 'kicad-core', '--with-agents-md', *mode)
+                    self.assertEqual((rc, out), (2, ''))
+                    self.assertTrue(err.endswith(
+                        f'error: argument --preset: preset {name} was retired with the roles it selected. '
+                        f'Use --preset software-lean ({", ".join(lean)}).\n'), err)
+                    self.assertEqual(self.snapshot(), {})
+        # The presets that only share the word stay, and an unknown name still gets the list of choices.
+        self.assertEqual(self.run_cli('--preset', 'kicad-core', 'freecad-core')[0], 0)
+        rc, _, err = self.run_cli('--preset', 'nope')
+        self.assertEqual(rc, 2)
+        self.assertIn("invalid choice: 'nope'", err)
+        self.assertNotIn("'core'", err)
         rc, listing, _ = self.run_cli('--list')
         self.assertEqual(rc, 0)
-        for name in ('core', 'service'):
-            self.assertIn(f'  {name:15} older name for software-lean; selects the same roles\n', listing)
         self.assertIn(f'  {"software-lean":15} {", ".join(lean)}\n', listing)
+        for name in ('core', 'service'):
+            self.assertNotIn(f'\n  {name} ', listing)
         self.assertEqual(b.PRESETS['web'], ['implementer', 'frontend-tester', 'integration-tester', 'ux-designer'])
         self.assertEqual(b.PRESETS['full'], ['implementer', 'frontend-tester', 'integration-tester', 'security',
                                              'performance', 'ux-designer', 'documentation', 'auditor-advisor'])
 
     def test_profiles_of_retired_roles_are_reported_as_retired_and_left_alone(self):
-        selection = ('--platforms', 'codex', 'antigravity', '--preset', 'core', '--with-agents-md')
+        options = ('--platforms', 'codex', 'antigravity', '--with-agents-md')
+        earlier_selection = (*options, '--preset', 'core')
+        selection = (*options, '--preset', 'software-lean')
         # An install made by the earlier catalog, where backend and frontend were managed roles of `core`.
         earlier = {name: dict(b.ROLES['implementer'], title=f'Earlier {name}') for name in ('backend', 'frontend')}
         with (patch.dict(b.ROLES, earlier),
               patch.dict(b.DETAILS, backend='Earlier backend duties.', frontend='Earlier frontend duties.'),
               patch.dict(b.PRESETS, core=['backend', 'frontend', 'integration-tester', 'auditor-advisor'])):
-            self.assertEqual(self.run_cli(*selection, '--apply')[0], 0)
-            self.assertEqual(self.run_cli(*selection, '--check')[0], 0)
+            self.assertEqual(self.run_cli(*earlier_selection, '--apply')[0], 0)
+            self.assertEqual(self.run_cli(*earlier_selection, '--check')[0], 0)
         self.seed('.codex/agents/mine.toml',
                   b.codex_agent('documentation').replace('name = "documentation"', 'name = "mine"'))
         earlier_install = self.snapshot()
@@ -509,7 +508,7 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn('OVERLAP [custom]', out)
         self.assertEqual(self.snapshot(), earlier_install)
 
-        # The same command with the current catalog adds the software-lean roles next to the retired profiles.
+        # With the current catalog, `software-lean` adds its roles next to the retired profiles.
         rc, out, _ = self.run_cli(*selection, '--check')
         self.assertEqual(rc, 1)
         for path in retired:

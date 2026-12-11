@@ -65,7 +65,7 @@ class BootstrapTests(unittest.TestCase):
     def test_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as td:
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project',td,'--preset','core']),0)
+                self.assertEqual(b.main(['--project',td,'--preset','software-lean']),0)
             self.assertEqual(list(Path(td).iterdir()),[])
 
     def test_conflicts_do_not_change_project(self):
@@ -218,7 +218,7 @@ class BootstrapTests(unittest.TestCase):
 
     def test_missing_project_is_an_error(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            b.main(['--preset','core'])
+            b.main(['--preset','software-lean'])
 
     def test_catalog_domains_and_presets_are_consistent(self):
         self.assertEqual(set(b.ROLES), set(b.DETAILS))
@@ -330,7 +330,7 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual((p/'.gitignore').read_text(), '/reports\n' + b.GITIGNORE_BLOCK.removeprefix('reports/\n'))
         with tempfile.TemporaryDirectory() as td:
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project', td, '--preset', 'core', '--with-tools', '--apply']), 0)
+                self.assertEqual(b.main(['--project', td, '--preset', 'software-lean', '--with-tools', '--apply']), 0)
             self.assertFalse((Path(td)/'.gitignore').exists())
 
     def test_mixed_agents_md_keeps_software_starter(self):
@@ -534,9 +534,9 @@ class BootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(b.main(['--project', td, '--preset', 'core', '--with-agents-md', '--apply']), 0)
+                self.assertEqual(b.main(['--project', td, '--preset', 'software-lean', '--with-agents-md', '--apply']), 0)
             self.assertFalse((p/'CLAUDE.md').exists())
-            args = ['--project', td, '--platforms', 'claude', '--preset', 'core', '--with-agents-md', '--apply']
+            args = ['--project', td, '--platforms', 'claude', '--preset', 'software-lean', '--with-agents-md', '--apply']
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(b.main(args), 0)
             self.assertEqual((p/'CLAUDE.md').read_text().splitlines()[1], '@AGENTS.md')

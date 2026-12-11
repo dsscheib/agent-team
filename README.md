@@ -23,7 +23,6 @@ For standard software on existing code, start with no team or `review-only`: in 
 - `software-lean`: implementer, integration-tester, security, auditor-advisor
 - `web`: implementer, frontend-tester, integration-tester, ux-designer
 - `full`: all 8 software roles (adds performance, documentation)
-- `core`, `service`: older names for `software-lean`, kept so existing command lines keep working. Both select the same four roles as `software-lean`.
 - `kicad-lean`: circuit-designer, pcb-layout, electrical-verifier, hardware-auditor
 - `kicad-core`: circuit-designer, pcb-layout, component-engineer, electrical-verifier, hardware-auditor
 - `kicad-full`: all 10 KiCad roles (adds pcb-manufacturing, firmware, hardware-bringup, power-electronics, signal-integrity)
@@ -59,7 +58,7 @@ Use `--with-agents-md` to install a short delegation policy and the selected kit
 The software roles `backend`, `frontend`, `database` and `devops` were folded into `implementer`. This was a choice to cut upkeep (every role carries model settings for four clients), not the result of a test.
 
 - Pass `--roles implementer` where you passed any of the four. Naming a retired role stops the run with exit `2` and a message that says so. For database or CI and deployment work, add `--with-skills`: it installs the `database-migrations` and `devops-ci` checklists that the `implementer` can load.
-- `--preset core` and `--preset service` still work and now select the `software-lean` roles. `web` no longer has separate backend and frontend roles.
+- The presets `core` and `service` are retired with the roles they selected. Naming one stops the run with exit `2` and points to `software-lean`, which is not the same team: against `core` it adds `security`, and against `service` it adds `auditor-advisor`. `web` no longer has separate backend and frontend roles.
 - Existing profile files such as `.codex/agents/backend.toml` are left alone, together with their entries in `docs/agent-team/escalation-<tool>.md` and `.agent-team.json`. A rerun adds the new profiles next to them and lists the old ones as `RETIRED`, and `--audit-team` marks them as retired. Your client still loads them until you delete them yourself.
 - In Codex the `implementer` now starts on Terra Medium, where `frontend` already ran; server-side, database and CI work that started on Sol High starts there too, with Sol Medium as the first step up. Database or CI work that inherited the Copilot session model now prefers `mai-code-2`. Edit the installed profile if you want something else.
 

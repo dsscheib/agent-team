@@ -52,9 +52,18 @@ PRESETS = {
     'freecad-core': ['cad-engineer', 'mechanical-engineer', 'printability-engineer', 'cad-verifier', 'mechanical-auditor'],
     'freecad-full': domain_roles('freecad'),
 }
-# Older preset names, kept so existing command lines keep working. Each selects the roles of its target.
-PRESET_ALIASES = {'core': 'software-lean', 'service': 'software-lean'}
-PRESETS.update((old, PRESETS[new]) for old, new in PRESET_ALIASES.items())
+# Presets that selected the retired software roles, each with the preset to use now. The successor is not
+# the same team, so a retired name stops the run instead of quietly selecting it.
+RETIRED_PRESETS = {'core': 'software-lean', 'service': 'software-lean'}
+
+
+def preset_name(name):
+    """argparse type for --preset: a retired name gets a message that names its successor."""
+    if name in RETIRED_PRESETS and name not in PRESETS:
+        new = RETIRED_PRESETS[name]
+        raise argparse.ArgumentTypeError(f'preset {name} was retired with the roles it selected. '
+                                         f'Use --preset {new} ({", ".join(PRESETS[new])}).')
+    return name
 
 # Software roles folded into `implementer`, each with the domain skill that carries its checklist, if any.
 # Profile files already installed under these names are left alone.
@@ -768,7 +777,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument('--project', type=Path, help='Existing project root (directory); required unless --list')
     p.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=['codex'])
-    p.add_argument('--preset', nargs='+', choices=PRESETS, help='One or more presets; roles are combined')
+    p.add_argument('--preset', nargs='+', type=preset_name, choices=PRESETS,
+                   help='One or more presets; roles are combined')
     p.add_argument('--roles', nargs='+', metavar='ROLE', help='Additional role identifiers')
     p.add_argument('--with-agents-md', action='store_true',
                    help='Install delegation and domain guidance plus selected platform notes')
@@ -796,10 +806,7 @@ def main(argv=None):
     if args.list:
         print('Presets:')
         for name, members in PRESETS.items():
-            if name in PRESET_ALIASES:
-                print(f'  {name:15} older name for {PRESET_ALIASES[name]}; selects the same roles')
-            else:
-                print(f'  {name:15} {", ".join(members)}')
+            print(f'  {name:15} {", ".join(members)}')
         print('Roles:')
         for name, info in ROLES.items():
             print(f'  {name:22} {info["domain"]:9} {info["kind"]:12} {info["title"]}')
