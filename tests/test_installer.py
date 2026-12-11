@@ -82,12 +82,12 @@ class InstallerTests(unittest.TestCase):
                 else:
                     dest = {'dir-link': outside, 'file-link': sentinel, 'dangling': outside / 'missing'}[kind]
                     path.symlink_to(dest, target_is_directory=kind == 'dir-link')
-                args = ['--roles', 'backend', 'documentation', '--with-agents-md', '--with-skills']
+                args = ['--roles', 'implementer', 'documentation', '--with-agents-md', '--with-skills']
                 for mode in (['--check'], ['--apply', '--skip-existing'], ['--refresh-managed', '--apply']):
                     rc, _, err = self.run_cli(*args, *mode, project=root)
                     self.assertEqual(rc, 2, err)
                     self.assertIn('nothing changed', err)
-                    self.assertFalse((root / '.codex/agents/backend.toml').exists())
+                    self.assertFalse((root / '.codex/agents/implementer.toml').exists())
                 self.assertEqual(sentinel.read_text(), 'outside')
                 self.assertEqual(set(outside.iterdir()), {sentinel})
 
@@ -99,10 +99,10 @@ class InstallerTests(unittest.TestCase):
         if not Path('/proc/self/fd').is_dir():
             self.skipTest('requires Linux proc descriptors')
         with patch('installer.mount_id', side_effect=fake_mount):
-            rc, _, err = self.run_cli('--roles', 'documentation', 'backend', '--apply')
+            rc, _, err = self.run_cli('--roles', 'documentation', 'implementer', '--apply')
         self.assertEqual(rc, 2)
         self.assertIn('Unsafe mount redirect', err)
-        self.assertFalse((self.root / '.codex/agents/backend.toml').exists())
+        self.assertFalse((self.root / '.codex/agents/implementer.toml').exists())
 
     def test_rechecks_redirect_and_unexpected_new_file_when_applying(self):
         reference = i.Project(self.root)
@@ -117,7 +117,7 @@ class InstallerTests(unittest.TestCase):
         (self.root / '.codex').unlink()
         target = self.seed(rel, 'new file from somebody else')
         reference = i.Project(self.root)
-        same_parent_missing = target.with_name('backend.toml').relative_to(self.root)
+        same_parent_missing = target.with_name('implementer.toml').relative_to(self.root)
         self.assertIsNone(reference.read(same_parent_missing))
         self.seed(same_parent_missing, 'do not replace me')
         with self.assertRaisesRegex(ValueError, 'changed since planning'):
@@ -186,8 +186,9 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse((self.root / self.notes).exists())
 
     def test_check_is_read_only_and_classifies_drift_without_custom_penalty(self):
-        selection = ('--roles', 'documentation', 'backend', '--with-agents-md')
-        self.seed('.codex/agents/private.toml', b.codex_agent('frontend').replace('name = "frontend"', 'name = "private"'))
+        selection = ('--roles', 'documentation', 'implementer', '--with-agents-md')
+        self.seed('.codex/agents/private.toml',
+                  b.codex_agent('integration-tester').replace('name = "integration-tester"', 'name = "private"'))
         before = self.snapshot()
         rc, out, _ = self.run_cli(*selection, '--check')
         self.assertEqual(rc, 1)
@@ -205,7 +206,7 @@ class InstallerTests(unittest.TestCase):
         expected = (self.root / self.profile).read_text()
         self.seed(self.profile, expected + '# customization\n')
         before = self.snapshot()
-        with patch.dict(b.DETAILS, backend='New default backend instructions'):
+        with patch.dict(b.DETAILS, implementer='New default implementer instructions'):
             rc, out, _ = self.run_cli(*selection, '--check')
         self.assertEqual(rc, 1)
         self.assertIn(f'LOCALLY MODIFIED MANAGED {self.profile}', out)
@@ -224,7 +225,7 @@ class InstallerTests(unittest.TestCase):
         self.seed(self.profile, profile.read_text() + '# local profile\n')
         self.seed('AGENTS.md', agents.read_text() + '\n## Custom policies\n\nKeep this exact.\n')
         before = self.snapshot()
-        with (patch.dict(b.DETAILS, backend='New backend body', documentation='Changed documentation body'),
+        with (patch.dict(b.DETAILS, implementer='New implementer body', documentation='Changed documentation body'),
               patch.object(b, 'DELEGATION_SECTION', b.DELEGATION_SECTION + '\n- New generator rule.')):
             rc, out, _ = self.run_cli(*selection, '--refresh-managed')
             self.assertEqual(rc, 0)
@@ -233,7 +234,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('Preserved', out)
             self.assertEqual(self.snapshot(), before)
             self.assertEqual(self.run_cli(*selection, '--refresh-managed', '--apply')[0], 0)
-            self.assertIn('New backend body', (profile.parent / 'backend.toml').read_text())
+            self.assertIn('New implementer body', (profile.parent / 'implementer.toml').read_text())
             self.assertEqual(stat.S_IMODE(profile.stat().st_mode), 0o600)
             self.assertEqual(profile.read_bytes(), before[str(self.profile)][0])
             self.assertEqual(notes.read_bytes(), before[str(self.notes)][0])
@@ -244,11 +245,11 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(self.snapshot(), after)
 
     def test_legacy_refresh_only_adopts_exact_files_sections_and_patterns(self):
-        selection = ('--preset', 'kicad-lean', '--roles', 'documentation', 'backend',
+        selection = ('--preset', 'kicad-lean', '--roles', 'documentation', 'implementer',
                      '--with-agents-md', '--with-tools')
         exact = b.codex_agent('documentation')
         self.seed(self.profile, exact)
-        custom = self.seed('.codex/agents/backend.toml', '# custom legacy\n')
+        custom = self.seed('.codex/agents/implementer.toml', '# custom legacy\n')
         ignore = self.seed('.gitignore', '/reports/\n*.kicad_prl\n')  # one alias and one exact legacy pattern
         self.seed('AGENTS.md', '# Team\n\n' + b.DELEGATION_SECTION + '\n\n'
                   '## Electronics (KiCad)\n\nLocally written instructions.\n\n'
@@ -265,7 +266,7 @@ class InstallerTests(unittest.TestCase):
         records = json.loads((self.root / i.MANIFEST).read_text())
         self.assertEqual(records['format'], i.FORMAT)
         self.assertEqual(records['files'][str(self.profile)], i.digest(exact))
-        self.assertNotIn('.codex/agents/backend.toml', records['files'])
+        self.assertNotIn('.codex/agents/implementer.toml', records['files'])
         self.assertEqual(custom.read_text(), '# custom legacy\n')
         self.assertEqual((self.root / self.notes).read_bytes(), before[str(self.notes)][0])
         self.assertEqual(set(records['sections']['AGENTS.md']), {'delegation'})
@@ -298,34 +299,34 @@ class InstallerTests(unittest.TestCase):
     def test_incremental_platform_notes_do_not_recreate_uninstalled_profile_rows(self):
         args = ('--with-agents-md', '--apply')
         self.assertEqual(self.run_cli(*args, '--platforms', 'codex', '--roles', 'documentation')[0], 0)
-        self.assertEqual(self.run_cli(*args, '--platforms', 'claude', '--roles', 'frontend')[0], 0)
-        self.assertEqual(self.run_cli(*args, '--platforms', 'codex', '--roles', 'backend')[0], 0)
+        self.assertEqual(self.run_cli(*args, '--platforms', 'claude', '--roles', 'integration-tester')[0], 0)
+        self.assertEqual(self.run_cli(*args, '--platforms', 'codex', '--roles', 'implementer')[0], 0)
         codex = (self.root / self.notes).read_text()
         claude = (self.root / b.ESCALATION_DOC.format('claude')).read_text()
         self.assertIn('## `documentation`', codex)
-        self.assertIn('## `backend`', codex)
-        self.assertNotIn('## `frontend`', codex)
-        self.assertIn('## `frontend`', claude)
+        self.assertIn('## `implementer`', codex)
+        self.assertNotIn('## `integration-tester`', codex)
+        self.assertIn('## `integration-tester`', claude)
         self.assertNotIn('## `documentation`', claude)
         self.assertTrue((self.root / self.profile).exists())
         before = self.snapshot()
-        self.assertEqual(self.run_cli(*args, '--platforms', 'codex', '--roles', 'backend')[0], 0)
+        self.assertEqual(self.run_cli(*args, '--platforms', 'codex', '--roles', 'implementer')[0], 0)
         self.assertEqual(self.snapshot(), before)
 
     def test_skip_conflicting_profile_does_not_claim_it_is_installed(self):
-        self.seed(self.profile, b.codex_agent('backend').replace('name = "backend"', 'name = "custom"'))
-        rc, _, _ = self.run_cli('--roles', 'documentation', 'backend', '--with-agents-md',
+        self.seed(self.profile, b.codex_agent('implementer').replace('name = "implementer"', 'name = "custom"'))
+        rc, _, _ = self.run_cli('--roles', 'documentation', 'implementer', '--with-agents-md',
                                 '--apply', '--skip-existing')
         self.assertEqual(rc, 0)
         text = (self.root / self.notes).read_text()
-        self.assertIn('## `backend`', text)
+        self.assertIn('## `implementer`', text)
         self.assertNotIn('## `documentation`', text)
 
     def test_codex_alias_does_not_create_or_bless_duplicate_declared_names(self):
         alias = Path('.codex/agents/my-docs.toml')
         original = b.codex_agent('documentation') + '# user note\n'
         self.seed(alias, original)
-        selection = ('--roles', 'documentation', 'backend', '--with-agents-md')
+        selection = ('--roles', 'documentation', 'implementer', '--with-agents-md')
         before = self.snapshot()
         rc, out, _ = self.run_cli(*selection, '--apply')
         self.assertEqual(rc, 2)
@@ -334,7 +335,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.run_cli(*selection, '--apply', '--skip-existing')[0], 0)
         self.assertFalse((self.root / self.profile).exists())
-        self.assertTrue((self.root / '.codex/agents/backend.toml').exists())
+        self.assertTrue((self.root / '.codex/agents/implementer.toml').exists())
         self.assertIn('## `documentation`', (self.root / self.notes).read_text())
         self.assertEqual(self.run_cli(*selection, '--apply', '--refresh-managed')[0], 0)
         self.assertFalse((self.root / self.profile).exists())
@@ -408,13 +409,134 @@ class InstallerTests(unittest.TestCase):
 
     def test_invalid_input_and_metadata_return_2(self):
         self.assertEqual(self.run_cli('--check', '--roles', 'missing-role')[0], 2)
-        self.assertEqual(self.run_cli('--check', '--roles', 'backend', '--apply')[0], 2)
+        self.assertEqual(self.run_cli('--check', '--roles', 'implementer', '--apply')[0], 2)
         self.seed(i.MANIFEST, '{"format": 999, "files": {}, "sections": {}}')
         before = self.snapshot()
-        rc, _, err = self.run_cli('--check', '--roles', 'backend')
+        rc, _, err = self.run_cli('--check', '--roles', 'implementer')
         self.assertEqual(rc, 2)
         self.assertIn('invalid managed-content format', err)
         self.assertEqual(self.snapshot(), before)
+
+    def test_retired_role_names_fail_like_unknown_roles_and_point_to_implementer(self):
+        self.assertEqual(set(b.RETIRED_ROLES), {'backend', 'frontend', 'database', 'devops'})
+        self.assertFalse(set(b.RETIRED_ROLES) & set(b.ROLES))
+        self.assertLessEqual({skill for skill in b.RETIRED_ROLES.values() if skill},
+                             {name for name, _ in b.domain_skills('software')})
+        unknown_rc, _, unknown_err = self.run_cli('--roles', 'missing-role', '--apply')
+        self.assertEqual(unknown_rc, 2)
+        self.assertEqual(unknown_err, 'Inspection failed; nothing changed: Unknown roles: missing-role\n')
+        for role, skill in b.RETIRED_ROLES.items():
+            for mode in ((), ('--apply',), ('--check',), ('--refresh-managed', '--apply')):
+                with self.subTest(role=role, mode=mode):
+                    rc, _, err = self.run_cli('--roles', 'documentation', role, *mode)
+                    self.assertEqual(rc, unknown_rc)
+                    expected = f'Role {role} was folded into implementer. Select implementer instead.'
+                    if skill:
+                        expected += f' Add --with-skills to install the {skill} checklist.'
+                    self.assertEqual(err, f'Inspection failed; nothing changed: {expected}\n')
+                    self.assertEqual(self.snapshot(), {})
+        rc, _, err = self.run_cli('--preset', 'software-lean', '--roles', 'devops', 'nope', 'database', 'backend',
+                                  '--with-skills', '--apply')
+        self.assertEqual(rc, 2)
+        self.assertEqual(err, 'Inspection failed; nothing changed: Unknown roles: nope. Roles backend, database, devops '
+                              'were folded into implementer. Select implementer instead. Add --with-skills to install '
+                              'the database-migrations and devops-ci checklists.\n')
+        self.assertEqual(self.snapshot(), {})
+        # A customized catalog that defines one of the names again is an ordinary role, not a retired one.
+        with (patch.dict(b.ROLES, backend=dict(b.ROLES['implementer'])),
+              patch.dict(b.DETAILS, backend='Project-specific backend role')):
+            self.assertEqual(self.run_cli('--roles', 'backend', '--apply')[0], 0)
+            rc, out, _ = self.run_cli('--audit-team')
+        self.assertEqual(rc, 0)
+        self.assertNotIn('retired', out)
+        self.assertIn('Project-specific backend role', (self.root / '.codex/agents/backend.toml').read_text())
+
+    def test_core_and_service_are_older_names_for_software_lean(self):
+        lean = ['implementer', 'integration-tester', 'security', 'auditor-advisor']
+        self.assertEqual(b.PRESETS['software-lean'], lean)
+        self.assertEqual(b.PRESET_ALIASES, {'core': 'software-lean', 'service': 'software-lean'})
+        selection = ('--platforms', *b.PLATFORMS, '--with-agents-md', '--with-skills')
+        rc, lean_preview, _ = self.run_cli(*selection, '--preset', 'software-lean')
+        self.assertEqual(rc, 0)
+        self.assertIn(f'Roles: {", ".join(lean)}\n', lean_preview)
+        self.assertIn('WOULD WRITE .codex/agents/implementer.toml', lean_preview)
+        for name in ('core', 'service'):
+            with self.subTest(preset=name):
+                self.assertEqual(b.PRESETS[name], lean)
+                rc, preview, _ = self.run_cli(*selection, '--preset', name)
+                self.assertEqual((rc, preview), (0, lean_preview))
+        # An install under one name is current under the other two.
+        self.assertEqual(self.run_cli(*selection, '--preset', 'core', '--apply')[0], 0)
+        installed = self.snapshot()
+        for name in ('software-lean', 'service'):
+            self.assertEqual(self.run_cli(*selection, '--preset', name, '--check')[0], 0)
+            self.assertEqual(self.run_cli(*selection, '--preset', name, '--apply')[0], 0)
+        self.assertEqual(self.snapshot(), installed)
+        self.assertEqual(sorted(path.name for path in (self.root / '.codex/agents').iterdir()),
+                         sorted(f'{role}.toml' for role in lean))
+        rc, listing, _ = self.run_cli('--list')
+        self.assertEqual(rc, 0)
+        for name in ('core', 'service'):
+            self.assertIn(f'  {name:15} older name for software-lean; selects the same roles\n', listing)
+        self.assertIn(f'  {"software-lean":15} {", ".join(lean)}\n', listing)
+        self.assertEqual(b.PRESETS['web'], ['implementer', 'frontend-tester', 'integration-tester', 'ux-designer'])
+        self.assertEqual(b.PRESETS['full'], ['implementer', 'frontend-tester', 'integration-tester', 'security',
+                                             'performance', 'ux-designer', 'documentation', 'auditor-advisor'])
+
+    def test_profiles_of_retired_roles_are_reported_as_retired_and_left_alone(self):
+        selection = ('--platforms', 'codex', 'antigravity', '--preset', 'core', '--with-agents-md')
+        # An install made by the earlier catalog, where backend and frontend were managed roles of `core`.
+        earlier = {name: dict(b.ROLES['implementer'], title=f'Earlier {name}') for name in ('backend', 'frontend')}
+        with (patch.dict(b.ROLES, earlier),
+              patch.dict(b.DETAILS, backend='Earlier backend duties.', frontend='Earlier frontend duties.'),
+              patch.dict(b.PRESETS, core=['backend', 'frontend', 'integration-tester', 'auditor-advisor'])):
+            self.assertEqual(self.run_cli(*selection, '--apply')[0], 0)
+            self.assertEqual(self.run_cli(*selection, '--check')[0], 0)
+        self.seed('.codex/agents/mine.toml',
+                  b.codex_agent('documentation').replace('name = "documentation"', 'name = "mine"'))
+        earlier_install = self.snapshot()
+        retired = ['.codex/agents/backend.toml', '.codex/agents/frontend.toml',
+                   '.agents/agents/backend.md', '.agents/agents/frontend.md']
+        self.assertLessEqual(set(retired), set(earlier_install))
+
+        rc, out, err = self.run_cli('--audit-team')
+        self.assertEqual(rc, 0, err)
+        self.assertIn('  antigravity ( 4): auditor-advisor, backend, frontend, integration-tester '
+                      '(retired, folded into implementer: backend, frontend)\n', out)
+        self.assertIn('  codex       ( 5): auditor-advisor, backend, frontend, integration-tester, mine '
+                      '(custom: mine; retired, folded into implementer: backend, frontend)\n', out)
+        self.assertIn('OVERLAP [retired] (2 roles): backend, frontend', out)
+        self.assertNotIn('OVERLAP [custom]', out)
+        self.assertEqual(self.snapshot(), earlier_install)
+
+        # The same command with the current catalog adds the software-lean roles next to the retired profiles.
+        rc, out, _ = self.run_cli(*selection, '--check')
+        self.assertEqual(rc, 1)
+        for path in retired:
+            name = Path(path).name.split('.')[0]
+            self.assertIn(f'RETIRED                  {path} ({name}; retired, folded into implementer; preserved)\n', out)
+        self.assertIn('CUSTOM                   .codex/agents/mine.toml (outside selection; preserved)\n', out)
+        self.assertIn('MISSING                  .codex/agents/implementer.toml', out)
+        self.assertEqual(self.snapshot(), earlier_install)
+        rewritten = {str(i.MANIFEST), *(b.ESCALATION_DOC.format(platform) for platform in ('codex', 'antigravity'))}
+        for mode in (('--apply',), ('--refresh-managed', '--apply')):
+            with self.subTest(mode=mode):
+                rc, _, err = self.run_cli(*selection, *mode)
+                self.assertEqual(rc, 0, err)
+                after = self.snapshot()
+                self.assertEqual({path: state for path, state in after.items() if path in earlier_install
+                                  and path not in rewritten},
+                                 {path: state for path, state in earlier_install.items() if path not in rewritten})
+                self.assertEqual(set(after) - set(earlier_install),
+                                 {'.codex/agents/implementer.toml', '.codex/agents/security.toml',
+                                  '.agents/agents/implementer.md', '.agents/agents/security.md'})
+                notes = (self.root / self.notes).read_text()
+                for role in ('backend', 'frontend', 'implementer', 'security'):
+                    self.assertEqual(notes.count(f'## `{role}`'), 1, role)
+                self.assertIn('Earlier backend', (self.root / retired[0]).read_text())
+                records = json.loads((self.root / i.MANIFEST).read_text())
+                self.assertLessEqual(set(retired), set(records['files']))
+                self.assertEqual(self.run_cli(*selection, '--check')[0], 0)
 
     def test_audit_uses_declared_names_and_reports_invalid_duplicate_drift_and_skills(self):
         body = b.codex_agent('documentation')

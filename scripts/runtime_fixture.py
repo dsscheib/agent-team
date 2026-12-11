@@ -44,7 +44,7 @@ def codex(root):
 
 
 def native(root, platform):
-    roles = ['backend', 'documentation', 'hardware-auditor', 'performance', 'security']
+    roles = ['implementer', 'documentation', 'hardware-auditor', 'performance', 'security']
     create(root, platform, roles)
     skill_root = '.claude/skills' if platform == 'claude' else '.agents/skills'
     skill = root / skill_root / 'native-smoke'

@@ -17,4 +17,4 @@ Experimental web application comparing Rust architecture with a similar applicat
 - Do not introduce libraries solely because they are popular.
 
 ## Delegation
-The same backend, database, integration-tester, security, and auditor-advisor agents apply; agents must inspect project dependencies before recommending patterns.
+The same implementer, integration-tester, security, and auditor-advisor agents apply; agents must inspect project dependencies before recommending patterns.

@@ -19,4 +19,4 @@ Inventory application for hobbyists and small labs.
 - Run the repository's documented Go test, format and lint commands.
 
 ## Delegation
-Delegate server-side work to backend, data consistency to database, UI changes to frontend, and regression coverage to integration-tester. Use auditor-advisor for independent reviews on consequential changes.
+Delegate server-side, data and UI changes to implementer (with the database-migrations skill for schema work) and regression coverage to integration-tester. Use auditor-advisor for independent reviews on consequential changes.
