@@ -31,8 +31,17 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(parsed.get('model_reasoning_effort'), b.ROLES[role]['codex_effort'] or None)
             self.assertIn('developer_instructions', parsed)
             self.assertNotIn('sandbox_mode', parsed)
-            runs = b.caps(role)['run']
-            self.assertEqual(parsed.get('features', {}).get('shell_tool', True), runs)
+            self.assertNotIn('features', parsed)
+
+    def test_codex_reviewers_keep_the_shell_they_read_source_with(self):
+        # Regression: with shell_tool = false a Codex reviewer could not open source and audited from excerpts.
+        reviewers = [role for role in b.ROLES if not b.caps(role)['run']]
+        self.assertIn('auditor-advisor', reviewers)
+        for role in reviewers:
+            self.assertNotIn('shell_tool', b.codex_agent(role))
+            instructions = tomllib.loads(b.codex_agent(role))['developer_instructions']
+            self.assertIn('Do not edit project files or run commands that change state.', instructions)
+            self.assertNotIn('Bash', b.claude_agent(role).split('---')[1])
 
     def test_leaves_codex_config_and_existing_agents_alone(self):
         with tempfile.TemporaryDirectory() as td:
@@ -90,7 +99,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn('edit_file', agy_perf_fm)
         self.assertNotIn('write_file', agy_perf_fm)
         self.assertNotIn('shell_tool', b.codex_agent('performance'))
-        self.assertIn('shell_tool = false', b.codex_agent('security'))
+        self.assertNotIn('shell_tool', b.codex_agent('security'))
         self.assertNotIn('Bash', b.claude_agent('security').split('---')[1])
 
     def test_claude_agents_set_effort_skill_and_web_tools(self):
@@ -235,7 +244,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn('Never assume a language, framework', b.body('pcb-layout'))
         self.assertIn('Never assume a language, framework', b.body('implementer'))
         self.assertIn('review-only', b.body('hardware-auditor'))
-        self.assertIn('shell_tool = false', b.codex_agent('mechanical-auditor'))
+        self.assertNotIn('shell_tool', b.codex_agent('mechanical-auditor'))
         self.assertNotIn('Edit', b.claude_agent('cad-verifier').split('---')[1])
         self.assertIn('Bash', b.claude_agent('cad-verifier').split('---')[1])
 

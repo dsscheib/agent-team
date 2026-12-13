@@ -213,8 +213,9 @@ def frontmatter(role, lines, platform):
 
 def codex_agent(role):
     # Codex discovers standalone .codex/agents/*.toml files; name, description and developer_instructions
-    # are required. Shell availability is not a filesystem sandbox. Review intent is in the role body;
-    # parent permissions and other enabled tools determine what can actually write.
+    # are required. Every role keeps the shell: it is how a Codex agent reads files, so a reviewer without it
+    # cannot open source, and disabling it did not remove the editing tool (docs/runtime-smoke.md). Review
+    # intent is in the role body; parent permissions and other enabled tools determine what can actually write.
     r = ROLES[role]
     pieces = [f'name = {toml_string(role)}', f'description = {toml_string(r["description"])}']
     if r['codex_model']:
@@ -222,8 +223,6 @@ def codex_agent(role):
     if r['codex_effort']:
         pieces.append(f'model_reasoning_effort = {toml_string(r["codex_effort"])}')
     pieces.append(f'developer_instructions = {toml_string(body(role, "codex"))}')
-    if not caps(role)['run']:
-        pieces += ['', '[features]', 'shell_tool = false']
     return '\n'.join(pieces) + '\n'
 
 
@@ -333,7 +332,8 @@ TOOL_NOTES = {
         'project with a copy of the role profile that authors the escalation settings, or ask the user to '
         'switch to a client that can verify the override. Keep the role instructions, tool restrictions, '
         'and session permissions when changing just the model or effort.\n\n'
-        'Static reviewers have `shell_tool = false` and instructions not to edit. That does not block all writes '
+        'Static reviewers keep the shell, because that is how a Codex agent reads source, and have instructions '
+        'not to edit or run commands that change state. An instruction does not block writes '
         'from inherited permissions or other enabled tools. For strict no-write work start a separate read-only '
         'Codex session and disable external tools with write access. Give command-running inspectors a disposable '
         'checkout or an explicitly writable report location.'),
