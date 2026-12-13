@@ -325,7 +325,8 @@ TOOL_NOTES = {
     'codex': (
         'Start a general primary session on GPT-6.2 Sol Medium. Use Sol High for substantial implementation, '
         'failure-mode test design, and engineering verification. Terra fits visual and routine writing work. '
-        'Use Astra for consequential audits and difficult tradeoffs. Project profiles do not change primary settings.\n\n'
+        'Use GPT-6.3 Astra for consequential audits and difficult tradeoffs. '
+        'Project profiles do not change primary settings.\n\n'
         'Do not count an accepted spawn override as effective. In Codex CLI 0.172.0 the named profile '
         'kept its authored model despite a per-call override. Both calls used the same effort, so the test '
         'did not establish effort precedence. Use a fresh trusted disposable '

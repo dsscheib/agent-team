@@ -133,7 +133,7 @@ Codex static reviewers set `[features] shell_tool = false` and have instructions
 
 ## Models and constraints
 
-- Codex defaults use GPT-6.2 Sol for most engineering (including component engineering, where footprint and pin errors force a board respin), GPT-6.1 Terra for software implementation, frontend testing, UX review, documentation and slicer work, and GPT-6.2 Astra for security, auditors, power electronics and signal integrity. Reasoning effort ranges from Medium to Extra High.
+- Codex defaults use GPT-6.2 Sol for most engineering (including component engineering, where footprint and pin errors force a board respin), GPT-6.1 Terra for software implementation, frontend testing, UX review, documentation and slicer work, and GPT-6.3 Astra for security, auditors, power electronics and signal integrity. Reasoning effort ranges from Medium to Extra High.
 - Claude defaults: Haiku for documentation, Sonnet for implementation, Opus for the circuit designer (native schematic edits and design calculations), component engineering and electrical verification (where a pin, footprint or rating error forces a board respin), security, the software and mechanical auditors, power electronics and signal integrity, and Fable for the hardware auditor, the last review before a board is fabricated, where a missed error costs a respin. These use documented family aliases, **not** pinned versions; modify per project if desired. Every Claude agent file also sets `effort` (High for Opus roles, Medium for Haiku, Sonnet and Fable roles), so its authored settings do not depend on a model or client default. Claude agents get the `Skill` tool for project skills, and the same 11 research roles that get Antigravity's `search_web` also get `WebSearch` and `WebFetch`.
 - Most Copilot roles inherit the session model. GPT-6.2 Sol is the recommended explicit GPT session default. The five existing fast roles retain MAI pending comparison. Security, the three auditors, power electronics, and signal integrity author `gpt-6.2-astra` with `model-policy: required`. Treat that as intent unless the installed CLI demonstrates a lock. The generated tool aliases remain `read`, `search`, `edit`, and `execute`. See the [runtime compatibility matrix](docs/runtime-smoke.md#copilot-cli-compatibility-matrix).
 
@@ -149,7 +149,7 @@ model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 ```
 
-In the tables below, Sol means `gpt-6.2-sol`, Terra means `gpt-6.1-terra`, and Astra means `gpt-6.2-astra`.
+In the tables below, Sol means `gpt-6.2-sol`, Terra means `gpt-6.1-terra`, and Astra means `gpt-6.3-astra`.
 
 | Project / preset | Recommended primary | Adjust for the task |
 |---|---|---|

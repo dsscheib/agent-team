@@ -341,7 +341,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(b.agents_md(['implementer']), b.STARTER_AGENTS_MD)
 
     def test_escalation_rules_cover_each_domain_and_point_upward(self):
-        rank = {'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.2-astra': 2, 'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2}
+        rank = {'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.3-astra': 2, 'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2}
         for role, info in b.ROLES.items():
             rule = info.get('escalation')
             if not rule:
@@ -394,7 +394,7 @@ class BootstrapTests(unittest.TestCase):
     def test_escalation_reaches_opus_only_through_a_mid_tier_step(self):
         # Start cheap, then a mid-tier step, then the final setting: never a direct jump to Opus.
         rank = {'haiku': -1, 'sonnet': 0, 'opus': 1, 'fable': 2, 'claude-sonnet-5.5': 0, 'claude-opus-5.5': 1,
-                'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.2-astra': 2}
+                'gpt-6.1-terra': 0, 'gpt-6.2-sol': 1, 'gpt-6.2-astra': 2, 'gpt-6.3-astra': 2}
         for role, info in b.ROLES.items():
             rule = info.get('escalation') or {}
             mid = rule.get('mid') or {}
@@ -415,10 +415,10 @@ class BootstrapTests(unittest.TestCase):
                             default = (rank[info[f'{platform}_model']],
                                        b.EFFORTS.index(info.get(f'{platform}_effort') or 'medium'))
                             self.assertGreater((rank[step], b.EFFORTS.index(mid[f'{platform}_effort'])), default)
-        sol_then_astra = '`gpt-6.2-sol`, medium → `gpt-6.2-astra`, high'
-        expected = {'codex': ('No higher step authored', sol_then_astra),
+        expected = {'codex': ('No higher step authored', '`gpt-6.2-sol`, medium → `gpt-6.3-astra`, high'),
                     'claude': ('`sonnet`, high → `opus`, high', '`sonnet`, high → `opus`, high'),
-                    'copilot': ('`claude-sonnet-5.5`, high → `claude-opus-5.5`, high', sol_then_astra)}
+                    'copilot': ('`claude-sonnet-5.5`, high → `claude-opus-5.5`, high',
+                                '`gpt-6.2-sol`, medium → `gpt-6.2-astra`, high')}
         for platform, (tester, implementer) in expected.items():
             self.assertIn(f'- Escalation: {tester}', b.role_note('integration-tester', platform))
             self.assertIn(f'- Escalation: {implementer}', b.role_note('implementer', platform))
@@ -916,7 +916,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(tomllib.loads(b.codex_agent('implementer'))['name'], 'implementer')
         self.assertIn('Edit', b.claude_agent('implementer').split('---')[1])
         self.assertIn('"edit"', b.copilot_agent('implementer').split('---')[1])
-        self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.2-astra`, high', b.role_note('implementer', 'codex'))
+        self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.3-astra`, high', b.role_note('implementer', 'codex'))
         self.assertIn('- Escalation: `sonnet`, high → `opus`, high', b.role_note('implementer', 'claude'))
         self.assertIn('- Escalation: `gpt-6.2-sol`, medium → `gpt-6.2-astra`, high', b.role_note('implementer', 'copilot'))
         agy_fm = b.antigravity_agent('implementer').split('---')[1]

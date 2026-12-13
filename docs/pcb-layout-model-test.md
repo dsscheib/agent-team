@@ -14,7 +14,7 @@ Keep the primary fixed at Claude Opus High for Claude Code, or GPT-6.2 Sol Mediu
 | Claude Code | D | `fable` | Current guidance |
 | Codex | E | `gpt-6.2-sol` | Without the placement/routing guidance |
 | Codex | F | `gpt-6.2-sol` | Current guidance |
-| Codex | G | `gpt-6.2-astra` | Current guidance |
+| Codex | G | `gpt-6.3-astra` | Current guidance |
 
 A/B and E/F measure the effect of guidance. B/C/D and F/G measure the effect of the model under the same instructions. Do not change the primary, its settings, sandbox or other roles within a client comparison.
 
@@ -39,7 +39,7 @@ Commit the fixture and tag it `layout-start` (use separate board repositories or
 ## Set up the selected client
 
 - **Claude Code.** Set only `model:` and `effort: high` in the run worktree's `.claude/agents/pcb-layout.md`. Launch a fresh session there with `claude --model opus --effort high`.
-- **Codex.** Set only `model = "gpt-6.2-sol"` or `model = "gpt-6.2-astra"` and `model_reasoning_effort = "high"` in the run worktree's `.codex/agents/pcb-layout.toml`. Validate the TOML with `python3 -c 'import pathlib,tomllib; print({k:v for k,v in tomllib.loads(pathlib.Path(".codex/agents/pcb-layout.toml").read_text()).items() if k in ("name","model","model_reasoning_effort")})'`. Launch a fresh workspace-write session in that worktree with `codex --model gpt-6.2-sol --sandbox workspace-write -c 'model_reasoning_effort="medium"'`. Use a trusted disposable project. Confirm dispatch by the declared name `pcb-layout` and check client-observed model and effort as in the [runtime smoke test](runtime-smoke.md). Use the fresh, role-selecting spawn supported by the client, not a generic task label or a full-history fork. If that surface is unavailable, record the arm as runtime unavailable.
+- **Codex.** Set only `model = "gpt-6.2-sol"` or `model = "gpt-6.3-astra"` and `model_reasoning_effort = "high"` in the run worktree's `.codex/agents/pcb-layout.toml`. Validate the TOML with `python3 -c 'import pathlib,tomllib; print({k:v for k,v in tomllib.loads(pathlib.Path(".codex/agents/pcb-layout.toml").read_text()).items() if k in ("name","model","model_reasoning_effort")})'`. Launch a fresh workspace-write session in that worktree with `codex --model gpt-6.2-sol --sandbox workspace-write -c 'model_reasoning_effort="medium"'`. Use a trusted disposable project. Confirm dispatch by the declared name `pcb-layout` and check client-observed model and effort as in the [runtime smoke test](runtime-smoke.md). Use the fresh, role-selecting spawn supported by the client, not a generic task label or a full-history fork. If that surface is unavailable, record the arm as runtime unavailable.
 - **Guidance controls A and E only.** Delete the text from “Work in priority order.” through “the tradeoffs you made.” in the child instructions. Keep the rest byte-for-byte, including the IPC guard and DRC instructions. Diff each profile against the frozen version before starting. Compare model arms only when the role instructions match.
 
 For each arm, open that worktree's saved board in the PCB Editor and enable the API server. Close unrelated PCB Editor windows or explicitly use the socket for this worktree. From the worktree root run:
@@ -76,7 +76,7 @@ python3 tools/kicad/layout_metrics.py BOARD.kicad_pcb --net /XI /XO /ADC_IN \
 
 Record the outline and courtyard bounding-box proxies, pad-chain area, track length, via count, critical-net layers and length, matched-pair skew, and decoupling distances. Visually review footprints near the outline and plane splits under critical routes. Sampled adjacent filled-copper overlap is a geometric proxy, not a return-path or signal-integrity test. The vendor rule checks and metrics do not establish fab readiness.
 
-**Blind review.** Copy the same board, requirements, and reports for each run into anonymously named folders. Hide the arm-to-folder mapping, profile files, usage, and transcripts until scoring is finished. Use one fixed reviewer model, effort, primary and prompt per block (Claude `opus` at `xhigh` or Codex `gpt-6.2-astra` at `xhigh` with an independently verified, read-only session). Give the auditor explicit fixture paths and record high-severity findings under the blind ID. Independently score each design from 1 to 5 for:
+**Blind review.** Copy the same board, requirements, and reports for each run into anonymously named folders. Hide the arm-to-folder mapping, profile files, usage, and transcripts until scoring is finished. Use one fixed reviewer model, effort, primary and prompt per block (Claude `opus` at `xhigh` or Codex `gpt-6.3-astra` at `xhigh` with an independently verified, read-only session). Give the auditor explicit fixture paths and record high-severity findings under the blind ID. Independently score each design from 1 to 5 for:
 
 1. Ranked order respected
 2. Return paths
